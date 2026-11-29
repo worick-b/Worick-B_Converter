@@ -55,13 +55,13 @@ jobs:
           find tmp_bins/foss_v8 -name "libffmpeg.so" -exec cp -f {} app/src/foss/jniLibs/arm64-v8a/libffmpeg.so \;
           find tmp_bins/foss_v7 -name "libffmpeg.so" -exec cp -f {} app/src/foss/jniLibs/armeabi-v7a/libffmpeg.so \;
 
-          # 3. MKVToolNix (ultima release, compartilhado em main/jniLibs)
+          # 3. MKVToolNix (tag mkvmerge-v57.0.0, compartilhado em main/jniLibs)
           gh release download mkvmerge-v57.0.0 -R worick-b/MKVToolNix-Android -p "*arm64-v8a*.zip" -O tmp_bins/mkv_v8.zip
           gh release download mkvmerge-v57.0.0 -R worick-b/MKVToolNix-Android -p "*armeabi-v7a*.zip" -O tmp_bins/mkv_v7.zip
           unzip -o tmp_bins/mkv_v8.zip -d tmp_bins/mkv_v8
           unzip -o tmp_bins/mkv_v7.zip -d tmp_bins/mkv_v7
-          find tmp_bins/mkv_v8 -name "libmkvmerge_bin.so" -exec cp -f {} app/src/main/jniLibs/arm64-v8a/libmkvmerge_bin.so \;
-          find tmp_bins/mkv_v7 -name "libmkvmerge_bin.so" -exec cp -f {} app/src/main/jniLibs/armeabi-v7a/libmkvmerge_bin.so \;
+          find tmp_bins/mkv_v8 -name "libmkvmerge.so" -exec cp -f {} app/src/main/jniLibs/arm64-v8a/libmkvmerge.so \;
+          find tmp_bins/mkv_v7 -name "libmkvmerge.so" -exec cp -f {} app/src/main/jniLibs/armeabi-v7a/libmkvmerge.so \;
 
           chmod 755 app/src/*/jniLibs/*/*.so
           rm -rf tmp_bins
