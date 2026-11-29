@@ -39,25 +39,25 @@ jobs:
           mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/jniLibs/armeabi-v7a
           mkdir -p tmp_bins/nf_v8 tmp_bins/nf_v7 tmp_bins/foss_v8 tmp_bins/foss_v7 tmp_bins/mkv_v8 tmp_bins/mkv_v7
 
-          # 1. FFmpeg 8.1 Non-Free (somente libffmpeg.so)
-          gh release download -R worick-b/FFmpeg-Android-Non-Free -p "*arm64-v8a*.zip" -O tmp_bins/nf_v8.zip
-          gh release download -R worick-b/FFmpeg-Android-Non-Free -p "*armeabi-v7a*.zip" -O tmp_bins/nf_v7.zip
+          # 1. FFmpeg 8.1 Non-Free (tag ffmpeg-nonfree-v8.1)
+          gh release download ffmpeg-nonfree-v8.1 -R worick-b/FFmpeg-Android-Non-Free -p "*arm64-v8a*.zip" -O tmp_bins/nf_v8.zip
+          gh release download ffmpeg-nonfree-v8.1 -R worick-b/FFmpeg-Android-Non-Free -p "*armeabi-v7a*.zip" -O tmp_bins/nf_v7.zip
           unzip -o tmp_bins/nf_v8.zip -d tmp_bins/nf_v8
           unzip -o tmp_bins/nf_v7.zip -d tmp_bins/nf_v7
           find tmp_bins/nf_v8 -name "libffmpeg.so" -exec cp -f {} app/src/nonfree/jniLibs/arm64-v8a/libffmpeg.so \;
           find tmp_bins/nf_v7 -name "libffmpeg.so" -exec cp -f {} app/src/nonfree/jniLibs/armeabi-v7a/libffmpeg.so \;
 
-          # 2. FFmpeg 8.1 FOSS (somente libffmpeg.so)
-          gh release download -R worick-b/FFmpeg-Android-FOSS -p "*arm64-v8a*.zip" -O tmp_bins/foss_v8.zip
-          gh release download -R worick-b/FFmpeg-Android-FOSS -p "*armeabi-v7a*.zip" -O tmp_bins/foss_v7.zip
+          # 2. FFmpeg 8.1 FOSS (tag ffmpeg-foss-v8.1)
+          gh release download ffmpeg-foss-v8.1 -R worick-b/FFmpeg-Android-FOSS -p "*arm64-v8a*.zip" -O tmp_bins/foss_v8.zip
+          gh release download ffmpeg-foss-v8.1 -R worick-b/FFmpeg-Android-FOSS -p "*armeabi-v7a*.zip" -O tmp_bins/foss_v7.zip
           unzip -o tmp_bins/foss_v8.zip -d tmp_bins/foss_v8
           unzip -o tmp_bins/foss_v7.zip -d tmp_bins/foss_v7
           find tmp_bins/foss_v8 -name "libffmpeg.so" -exec cp -f {} app/src/foss/jniLibs/arm64-v8a/libffmpeg.so \;
           find tmp_bins/foss_v7 -name "libffmpeg.so" -exec cp -f {} app/src/foss/jniLibs/armeabi-v7a/libffmpeg.so \;
 
-          # 3. MKVToolNix (compartilhado em main/jniLibs)
-          gh release download v1.0-android-mkvmerge -R worick-b/MKVToolNix-Android -p "*arm64-v8a*.zip" -O tmp_bins/mkv_v8.zip
-          gh release download v1.0-android-mkvmerge -R worick-b/MKVToolNix-Android -p "*armeabi-v7a*.zip" -O tmp_bins/mkv_v7.zip
+          # 3. MKVToolNix (ultima release, compartilhado em main/jniLibs)
+          gh release download mkvmerge-v57.0.0 -R worick-b/MKVToolNix-Android -p "*arm64-v8a*.zip" -O tmp_bins/mkv_v8.zip
+          gh release download mkvmerge-v57.0.0 -R worick-b/MKVToolNix-Android -p "*armeabi-v7a*.zip" -O tmp_bins/mkv_v7.zip
           unzip -o tmp_bins/mkv_v8.zip -d tmp_bins/mkv_v8
           unzip -o tmp_bins/mkv_v7.zip -d tmp_bins/mkv_v7
           find tmp_bins/mkv_v8 -name "libmkvmerge_bin.so" -exec cp -f {} app/src/main/jniLibs/arm64-v8a/libmkvmerge_bin.so \;
