@@ -17,7 +17,7 @@ jobs:
       - name: Baixar ShawarmaUI
         run: |
           rm -rf third_party/ShawarmaUI
-          git clone --depth 1 https://github.com third_party/ShawarmaUI
+          git clone --depth 1 https://github.com/worick-b/ShawarmaUI third_party/ShawarmaUI
 
       - name: Configurar Java 17
         uses: actions/setup-java@v4
