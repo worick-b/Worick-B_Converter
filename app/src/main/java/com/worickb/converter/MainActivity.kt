@@ -226,7 +226,7 @@ class MainActivity : Activity() {
             }
 
             val nativeDir = applicationInfo.nativeLibraryDir
-            val binPath = if (motorIdx == 0) "$nativeDir/libffmpeg.so" else "$nativeDir/libmkvmerge_bin.so"
+            val binPath = if (motorIdx == 0) "$nativeDir/libffmpeg.so" else "$nativeDir/libmkvmerge.so"
             var converted = 0
             val totalFiles = files.size.toFloat()
 
