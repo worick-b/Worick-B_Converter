@@ -128,9 +128,14 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun getPresetsFile(): File {
+        val suffix = if (packageName.endsWith(".foss")) "presets_foss.json" else "presets_nonfree.json"
+        return File(filesDir, suffix)
+    }
+
     fun savePresetsJsonFromNative(jsonStr: String) {
         try {
-            File(filesDir, "presets.json").writeText(jsonStr, Charsets.UTF_8)
+            getPresetsFile().writeText(jsonStr, Charsets.UTF_8)
         } catch (_: Exception) {}
     }
 
@@ -155,10 +160,11 @@ class MainActivity : Activity() {
     fun exportPresetsFromNative(jsonStr: String) {
         pendingExportJson = jsonStr
         runOnUiThread {
+            val fileName = if (packageName.endsWith(".foss")) "wb-converter-foss_presets.json" else "wb-converter_presets.json"
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "application/json"
-                putExtra(Intent.EXTRA_TITLE, "wb-converter_presets.json")
+                putExtra(Intent.EXTRA_TITLE, fileName)
             }
             startActivityForResult(intent, REQ_EXPORT_JSON)
         }
@@ -220,7 +226,7 @@ class MainActivity : Activity() {
             }
 
             val nativeDir = applicationInfo.nativeLibraryDir
-            val binPath = if (motorIdx == 0) "$nativeDir/libffmpeg_bin.so" else "$nativeDir/libmkvmerge_bin.so"
+            val binPath = if (motorIdx == 0) "$nativeDir/libffmpeg.so" else "$nativeDir/libmkvmerge_bin.so"
             var converted = 0
             val totalFiles = files.size.toFloat()
 
@@ -354,7 +360,7 @@ class MainActivity : Activity() {
             override fun run() {
                 if (!isRunning) return
                 requestRender()
-                mainHandler.postDelayed(this, 100L) // Reagenda a si mesmo a cada 100ms (~10 FPS) sem nunca parar!
+                mainHandler.postDelayed(this, 100L)
             }
         }
 
@@ -388,7 +394,7 @@ class MainActivity : Activity() {
 
             nativeInit(resources.displayMetrics.density, isPt, savedTheme)
 
-            val savedFile = File(filesDir, "presets.json")
+            val savedFile = getPresetsFile()
             if (savedFile.exists()) {
                 try {
                     val json = savedFile.readText(Charsets.UTF_8)
