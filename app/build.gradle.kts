@@ -11,8 +11,8 @@ android {
         applicationId = "com.worickb.converter"
         minSdk = 28
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.1"
+        versionCode = 3
+        versionName = "2.2"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -21,6 +21,31 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += listOf("-std=c++17", "-Os", "-fvisibility=hidden")
+            }
+        }
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        create("nonfree") {
+            dimension = "edition"
+            applicationId = "com.worickb.converter"
+            resValue("string", "app_name", "Worick-B Converter")
+            externalNativeBuild {
+                cmake {
+                    cppFlags += "-DFOSS_BUILD=0"
+                }
+            }
+        }
+        create("foss") {
+            dimension = "edition"
+            applicationId = "com.worickb.converter.foss"
+            versionNameSuffix = "-foss"
+            resValue("string", "app_name", "Worick-B Converter FOSS")
+            externalNativeBuild {
+                cmake {
+                    cppFlags += "-DFOSS_BUILD=1"
+                }
             }
         }
     }
