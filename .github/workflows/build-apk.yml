@@ -2,6 +2,15 @@ name: Build Worick B. Converter Android (Non-Free & FOSS)
 
 on:
   workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Versão do App'
+        required: true
+        default: '2.3.0'
+      version_code:
+        description: 'Version Code inteiro (sempre maior que o anterior)'
+        required: true
+        default: '4'
 
 permissions:
   contents: write
@@ -108,6 +117,8 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          sed -i 's/versionCode = [0-9]*/versionCode = ${{ inputs.version_code }}/' app/build.gradle.kts
+          sed -i 's/versionName = ".*"/versionName = "${{ inputs.version_name }}"/' app/build.gradle.kts
           echo "$KEYSTORE_BASE64" | base64 -d > app/release.jks
           gradle wrapper --gradle-version 8.11.1
           chmod +x gradlew
@@ -128,8 +139,8 @@ jobs:
       - name: Upload para Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.2.0
-          name: Worick-B Converter v2.2.0 (Non-Free & FOSS)
+          tag_name: v${{ inputs.version_name }}
+          name: Worick-B Converter v${{ inputs.version_name }} (Non-Free & FOSS)
           body: |
             Duas edições oficiais (`arm64-v8a` + `armeabi-v7a`) com interface nativa em C++ (**ShawarmaUI + NanoVG + OpenGL ES 3.0**):
             - **`Worick-B_Converter-NonFree.apk`**: FFmpeg 8.1 Non-Free (`libfdk_aac` HE-AAC v2 + `libopenh264` + `libvpx` + `libopus` + `libmp3lame`) + MKVToolNix 57.0.0
