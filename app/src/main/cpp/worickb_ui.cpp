@@ -74,7 +74,7 @@ static void AplicarTemaPorIndice(int idx) {
     else g_ui.ApplyTheme(ShawarmaUI::Theme::LightClean);
 }
 
-[[nodiscard]] static constexpr std::string_view Tr(std::string_view pt, std::string_view en) noexcept {
+[[nodiscard]] static std::string_view Tr(std::string_view pt, std::string_view en) noexcept {
     return g_app.isPtBr ? pt : en;
 }
 
