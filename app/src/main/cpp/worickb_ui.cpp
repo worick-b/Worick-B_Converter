@@ -470,8 +470,8 @@ static void RenderWorickBUI() {
             }
             g_ui.NextColumn();
             if (auto pR = g_ui.Panel(Tr("Argumentos FFmpeg:", "FFmpeg Arguments:"), accentCol)) {
-                g_ui.InputTextMultiline("p_args", g_app.editArgs, -1, 58);
-                desenharBotoesPreset(34, 32);
+                g_ui.InputTextMultiline("p_args", g_app.editArgs, -1, 54);
+                desenharBotoesPreset(33, 31);
             }
             g_ui.Columns(1);
         } else {
