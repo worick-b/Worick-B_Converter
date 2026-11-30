@@ -34,6 +34,11 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Configurar Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.11.1'
+
       - name: Baixar e instalar FFmpeg Non-Free, FFmpeg FOSS e MKVToolNix em jniLibs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -105,7 +110,7 @@ jobs:
           open("app/src/main/AndroidManifest.xml", "w").write(xml)
           '
 
-      - name: Gerar Gradle Wrapper e Compilar APKs Release (Non-Free & FOSS)
+      - name: Compilar APKs Release (Non-Free & FOSS)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -115,9 +120,7 @@ jobs:
           sed -i 's/versionCode = [0-9]*/versionCode = ${{ inputs.version_code }}/' app/build.gradle.kts
           sed -i 's/versionName = ".*"/versionName = "${{ inputs.version_name }}"/' app/build.gradle.kts
           echo "$KEYSTORE_BASE64" | base64 -d > app/release.jks
-          gradle wrapper --gradle-version 8.11.1
-          chmod +x gradlew
-          ./gradlew assembleNonfreeRelease assembleFossRelease --no-daemon
+          gradle assembleNonfreeRelease assembleFossRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx2048m -Dfile.encoding=UTF-8" -Pandroid.useAndroidX=false
 
       - name: Organizar APKs Finais
         run: |
