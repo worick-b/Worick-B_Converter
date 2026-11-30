@@ -30,7 +30,7 @@ android {
         create("nonfree") {
             dimension = "edition"
             applicationId = "com.worickb.converter"
-            resValue("string", "app_name", "Worick-B Converter")
+            resValue("string", "app_name", "Worick-B. Converter")
             externalNativeBuild {
                 cmake {
                     cppFlags += "-DFOSS_BUILD=0"
@@ -41,7 +41,7 @@ android {
             dimension = "edition"
             applicationId = "com.worickb.converter.foss"
             versionNameSuffix = "-foss"
-            resValue("string", "app_name", "Worick-B Converter FOSS")
+            resValue("string", "app_name", "Worick-B. Converter FOSS")
             externalNativeBuild {
                 cmake {
                     cppFlags += "-DFOSS_BUILD=1"
