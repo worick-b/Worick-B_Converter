@@ -328,7 +328,7 @@ static void RenderWorickBUI() {
     g_ui.TabBar(g_app.abaAtual, {
         Tr("Converter", "Convert"),
         "Presets",
-        Tr("Saida / Log", "Output / Log")
+        Tr("Log", "Log")
     });
     g_ui.Spacing(4);
 
@@ -346,7 +346,7 @@ static void RenderWorickBUI() {
                 g_ui.Spacing(2);
                 g_ui.InputTextReadOnly(
                     g_app.caminhoSelecionado.empty()
-                        ? Tr("Nenhum arquivo ou pasta selecionado...", "No file or folder selected...")
+                        ? Tr("Nenhum arquivo ou pasta selecionado", "No file or folder selected")
                         : g_app.caminhoSelecionado
                 );
 
@@ -376,26 +376,23 @@ static void RenderWorickBUI() {
                     if (g_ui.Combo("combo_presets", g_app.presetIdx, nomes)) {
                         SincronizarCamposPresetSelecionado();
                     }
-                    if (!g_app.presets.empty()) {
-                        g_ui.KeyValue("Args", g_app.presets.at(g_app.presetIdx).args);
-                    }
                 } else {
-                    g_ui.Badge(Tr("Remux direto para .MKV (Sem perda de qualidade)", "Direct remux to .MKV (Lossless)"),
+                    g_ui.Badge(Tr("Remux para .mkv", "Remux to .mkv"),
                                greenOk);
                 }
-                g_ui.TextColored(g_ui.style.textDim, Tr("Saida salva na subpasta: conv_worickb/", "Output saved to subfolder: conv_worickb/"));
+                g_ui.TextColored(g_ui.style.textDim, Tr("Salvo em: conv_worickb", "Output to: conv_worickb"));
             }
         }
 
         if (!isConverting) {
             auto disBtn = g_ui.Disabled(g_app.caminhoSelecionado.empty());
-            if (g_ui.Button(IconLabel(ShawarmaIcons::Play, Tr("INICIAR CONVERSAO", "START CONVERSION")),
+            if (g_ui.Button(IconLabel(ShawarmaIcons::Play, Tr("Iniciar Conversao", "Start Conversion")),
                             -1, 44, ShawarmaUI::Color(46, 145, 85), ShawarmaUI::Color(58, 175, 105))) {
                 {
                     std::lock_guard<std::mutex> lock(g_app.mtx);
                     g_app.convertendo = true;
                     g_app.progresso = 0.0f;
-                    g_app.statusTexto = Tr("Iniciando processo...", "Starting process...");
+                    g_app.statusTexto = Tr("Iniciando processo", "Starting process");
                     g_app.logSaida.clear();
                 }
                 DispararConversaoJNI();
@@ -403,7 +400,7 @@ static void RenderWorickBUI() {
         } else {
             if (auto pProg = g_ui.Panel("", accentCol)) {
                 g_ui.Spinner(20);
-                g_ui.SameLine().AlignText().Text(statusCopy.empty() ? Tr("Processando...", "Processing...") : statusCopy, true);
+                g_ui.SameLine().AlignText().Text(statusCopy.empty() ? Tr("Processando", "Processing") : statusCopy, true);
                 int pct = static_cast<int>(progress * 100.0f + 0.5f);
                 g_ui.ProgressBar(progress, -1, 20, accentCol, std::to_string(pct) + "%");
 
@@ -415,7 +412,7 @@ static void RenderWorickBUI() {
         }
 
     } else if (g_app.abaAtual == 1) {
-        if (auto p = g_ui.Panel(Tr("Gerenciar Presets FFmpeg", "Manage FFmpeg Presets"), accentCol)) {
+        if (auto p = g_ui.Panel(Tr("Gerenciar Presets", "Manage Presets"), accentCol)) {
             std::vector<std::string> nomes;
             for (const auto& item : g_app.presets) nomes.push_back(item.nome);
 
@@ -430,7 +427,7 @@ static void RenderWorickBUI() {
 
             int halfW = static_cast<int>((g_ui.GetAvailWidth() / g_ui.dpiScale - g_ui.style.itemSpacingX) / 2);
 
-            if (g_ui.Button(IconLabel(ShawarmaIcons::Save, Tr("Salvar / Novo", "Save / Add")), halfW, 38)) {
+            if (g_ui.Button(IconLabel(ShawarmaIcons::Save, Tr("Salvar", "Save")), halfW, 38)) {
                 if (!g_app.editNome.empty() && !g_app.editExt.empty()) {
                     if (g_app.editExt.front() != '.') g_app.editExt.insert(g_app.editExt.begin(), '.');
                     bool atualizado = false;
@@ -465,7 +462,7 @@ static void RenderWorickBUI() {
                 }
             }
 
-            g_ui.SeparatorText(Tr("Backup JSON (Importar / Exportar)", "JSON Backup (Import / Export)"), accentCol);
+            g_ui.SeparatorText(Tr("Backup", "Backup"), accentCol);
 
             if (g_ui.Button(IconLabel(ShawarmaIcons::Download, Tr("Importar JSON", "Import JSON")),
                             halfW, 36, neutralBtn, neutralHover)) {
@@ -486,7 +483,7 @@ static void RenderWorickBUI() {
         }
 
     } else if (g_app.abaAtual == 2) {
-        if (auto p = g_ui.Panel(Tr("Console FFmpeg / MKVMerge", "FFmpeg / MKVMerge Console"), accentCol)) {
+        if (auto p = g_ui.Panel(Tr("Console", "Console"), accentCol)) {
             std::string viewLog = logCopy.empty()
                 ? Tr("Nenhuma saida registrada ainda.", "No output logged yet.")
                 : logCopy;
@@ -590,11 +587,11 @@ Java_com_worickb_converter_MainActivity_nativeLoadPresetsJson(JNIEnv* env, jobje
         SincronizarCamposPresetSelecionado();
         if (showToast == JNI_TRUE) {
             SalvarPresetsAutomatico();
-            g_ui.Toast(Tr("Presets importados com sucesso!", "Presets imported!"), g_ui.style.success);
+            g_ui.Toast(Tr("Presets importados!", "Presets imported!"), g_ui.style.success);
         }
         g_ui.RequestRedraw();
     } else if (showToast == JNI_TRUE) {
-        g_ui.Toast(Tr("Arquivo JSON invalido ou vazio.", "Invalid or empty JSON file."), ShawarmaUI::Color(222, 68, 56));
+        g_ui.Toast(Tr("JSON invalido ou vazio.", "Invalid or empty JSON."), ShawarmaUI::Color(222, 68, 56));
     }
 }
 
@@ -648,8 +645,8 @@ Java_com_worickb_converter_MainActivity_nativeOnConvertFinished(JNIEnv*, jobject
     }
     if (success) {
         std::string msg = g_app.isPtBr
-            ? ("Concluido! " + std::to_string(totalConverted) + " arquivo(s) em conv_worickb/")
-            : ("Done! " + std::to_string(totalConverted) + " file(s) saved in conv_worickb/");
+            ? ("Concluido! " + std::to_string(totalConverted) + " arquivos")
+            : ("Done! " + std::to_string(totalConverted) + " files");
         g_ui.Toast(msg, g_ui.style.success, 3500);
     } else {
         g_ui.Toast(Tr("Conversao interrompida ou falhou.", "Conversion canceled or failed."),
