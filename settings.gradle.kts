@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "WorickB-Converter"
+rootProject.name = "Worick-B_Converter"
 include(":app")
