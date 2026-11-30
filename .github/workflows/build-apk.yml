@@ -34,11 +34,6 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-
       - name: Baixar e instalar FFmpeg Non-Free, FFmpeg FOSS e MKVToolNix em jniLibs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -131,7 +126,7 @@ jobs:
           cp app/build/outputs/apk/foss/release/*.apk dist_apks/Worick-B_Converter-FOSS.apk
 
       - name: Publicar APKs nos Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: Worick-B_Converter-APKs
           path: dist_apks/*.apk
