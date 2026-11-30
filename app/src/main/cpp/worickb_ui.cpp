@@ -371,7 +371,7 @@ static void RenderWorickBUI() {
                     std::vector<std::string> nomes;
                     nomes.reserve(g_app.presets.size());
                     for (const auto& item : g_app.presets) {
-                        nomes.push_back(item.nome + " (" + item.extensao + ")");
+                        nomes.push_back(item.nome);
                     }
                     if (g_ui.Combo("combo_presets", g_app.presetIdx, nomes)) {
                         SincronizarCamposPresetSelecionado();
