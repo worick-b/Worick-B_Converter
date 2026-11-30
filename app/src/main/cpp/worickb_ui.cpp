@@ -6,11 +6,13 @@
 #include "ShawarmaUI_Android.h"
 #include "ShawarmaIcons.h"
 
-#include <string>
-#include <vector>
+#include <algorithm>
 #include <array>
 #include <mutex>
-#include <algorithm>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #ifndef FOSS_BUILD
 #define FOSS_BUILD 0
@@ -60,6 +62,9 @@ static jmethodID g_midImportPresets = nullptr;
 static jmethodID g_midExportPresets = nullptr;
 static jmethodID g_midSavePrefs = nullptr;
 
+static int g_width = 0;
+static int g_height = 0;
+
 static void AplicarTemaPorIndice(int idx) {
     g_app.temaIdx = ((idx % 5) + 5) % 5;
     if (g_app.temaIdx == 0) g_ui.ApplyTheme(ShawarmaUI::Theme::TealGold);
@@ -69,53 +74,62 @@ static void AplicarTemaPorIndice(int idx) {
     else g_ui.ApplyTheme(ShawarmaUI::Theme::LightClean);
 }
 
-static int g_width = 0;
-static int g_height = 0;
-
-static const char* Tr(const char* pt, const char* en) {
+[[nodiscard]] static constexpr std::string_view Tr(std::string_view pt, std::string_view en) noexcept {
     return g_app.isPtBr ? pt : en;
 }
 
-static std::string IconLabel(const char* iconUtf8, const char* text) {
-    return std::string(iconUtf8) + "  " + text;
+[[nodiscard]] static std::string IconLabel(std::string_view iconUtf8, std::string_view text) {
+    std::string out;
+    out.reserve(iconUtf8.size() + 2 + text.size());
+    out.append(iconUtf8);
+    out.append("  ");
+    out.append(text);
+    return out;
 }
 
-static std::string EscapeJson(const std::string& s) {
+[[nodiscard]] static std::string EscapeJson(std::string_view s) {
     std::string out;
     out.reserve(s.size() + 8);
     for (char c : s) {
-        if (c == '"') out += "\\\"";
-        else if (c == '\\') out += "\\\\";
-        else if (c == '\n') out += "\\n";
+        if (c == '"') out.append("\\\"");
+        else if (c == '\\') out.append("\\\\");
+        else if (c == '\n') out.append("\\n");
         else if (c == '\r') continue;
-        else if (c == '\t') out += "\\t";
+        else if (c == '\t') out.append("\\t");
         else out.push_back(c);
     }
     return out;
 }
 
-static std::string SerializePresetsToJson(const std::vector<PresetItem>& list) {
-    std::string json = "{\n  \"presets\": [\n";
+[[nodiscard]] static std::string SerializePresetsToJson(const std::vector<PresetItem>& list) {
+    std::string json = "{\n  \"presets\": \x5b\n";
     for (size_t i = 0; i < list.size(); ++i) {
         const auto& p = list.at(i);
-        json += "    {\"nome\":\"" + EscapeJson(p.nome) + "\","
-                "\"extensao\":\"" + EscapeJson(p.extensao) + "\","
-                "\"args\":\"" + EscapeJson(p.args) + "\"}";
-        if (i + 1 < list.size()) json += ",";
-        json += "\n";
+        json.append("    {\"nome\":\"");
+        json.append(EscapeJson(p.nome));
+        json.append("\",\"extensao\":\"");
+        json.append(EscapeJson(p.extensao));
+        json.append("\",\"args\":\"");
+        json.append(EscapeJson(p.args));
+        json.append("\"}");
+        if (i + 1 < list.size()) json.push_back(',');
+        json.push_back('\n');
     }
-    json += "  ]\n}\n";
+    json.append("  \x5d\n}\n");
     return json;
 }
 
-static bool ExtractJsonStringField(const std::string& obj, const std::string& key, std::string& outVal) {
-    std::string pat = "\"" + key + "\"";
+static bool ExtractJsonStringField(std::string_view obj, std::string_view key, std::string& outVal) {
+    std::string pat = "\"";
+    pat.append(key);
+    pat.push_back('"');
+
     size_t kPos = obj.find(pat);
-    if (kPos == std::string::npos) return false;
+    if (kPos == std::string_view::npos) return false;
     size_t colon = obj.find(':', kPos + pat.size());
-    if (colon == std::string::npos) return false;
+    if (colon == std::string_view::npos) return false;
     size_t qStart = obj.find('"', colon + 1);
-    if (qStart == std::string::npos) return false;
+    if (qStart == std::string_view::npos) return false;
 
     std::string res;
     bool esc = false;
@@ -124,12 +138,13 @@ static bool ExtractJsonStringField(const std::string& obj, const std::string& ke
         if (esc) {
             if (c == 'n') res.push_back('\n');
             else if (c == 't') res.push_back('\t');
+            else if (c == 'r') res.push_back('\r');
             else res.push_back(c);
             esc = false;
         } else if (c == '\\') {
             esc = true;
         } else if (c == '"') {
-            outVal = res;
+            outVal = std::move(res);
             return true;
         } else {
             res.push_back(c);
@@ -138,24 +153,48 @@ static bool ExtractJsonStringField(const std::string& obj, const std::string& ke
     return false;
 }
 
-static std::vector<PresetItem> ParsePresetsFromJson(const std::string& json) {
+[[nodiscard]] static std::vector<PresetItem> ParsePresetsFromJson(std::string_view json) {
     std::vector<PresetItem> parsed;
-    size_t pos = 0;
-    while (pos < json.size()) {
-        size_t objStart = json.find('{', pos);
-        if (objStart == std::string::npos) break;
-        size_t objEnd = json.find('}', objStart);
-        if (objEnd == std::string::npos) break;
+    bool inQuotes = false;
+    bool esc = false;
+    int braceDepth = 0;
+    size_t objStart = std::string_view::npos;
 
-        std::string slice = json.substr(objStart, objEnd - objStart + 1);
-        PresetItem item;
-        if (ExtractJsonStringField(slice, "nome", item.nome) &&
-            ExtractJsonStringField(slice, "extensao", item.extensao) &&
-            ExtractJsonStringField(slice, "args", item.args) &&
-            !item.nome.empty() && !item.extensao.empty()) {
-            parsed.push_back(item);
+    for (size_t i = 0; i < json.size(); ++i) {
+        char c = json.at(i);
+        if (esc) {
+            esc = false;
+            continue;
         }
-        pos = objEnd + 1;
+        if (c == '\\' && inQuotes) {
+            esc = true;
+            continue;
+        }
+        if (c == '"') {
+            inQuotes = !inQuotes;
+            continue;
+        }
+        if (inQuotes) continue;
+
+        if (c == '{') {
+            braceDepth++;
+            if (braceDepth == 2) {
+                objStart = i;
+            }
+        } else if (c == '}') {
+            if (braceDepth == 2 && objStart != std::string_view::npos) {
+                std::string_view slice = json.substr(objStart, i - objStart + 1);
+                PresetItem item;
+                if (ExtractJsonStringField(slice, "nome", item.nome) &&
+                    ExtractJsonStringField(slice, "extensao", item.extensao) &&
+                    ExtractJsonStringField(slice, "args", item.args) &&
+                    !item.nome.empty() && !item.extensao.empty()) {
+                    parsed.push_back(std::move(item));
+                }
+                objStart = std::string_view::npos;
+            }
+            if (braceDepth > 0) braceDepth--;
+        }
     }
     return parsed;
 }
@@ -169,7 +208,7 @@ static void SincronizarCamposPresetSelecionado() {
         return;
     }
     g_app.presetIdx = std::clamp(g_app.presetIdx, 0, static_cast<int>(g_app.presets.size()) - 1);
-    const auto& sel = g_app.presets.at(g_app.presetIdx);
+    const auto& sel = g_app.presets.at(static_cast<size_t>(g_app.presetIdx));
     g_app.editNome = sel.nome;
     g_app.editExt  = sel.extensao;
     g_app.editArgs = sel.args;
@@ -196,42 +235,51 @@ static void RestaurarPresetsPadrao() {
     SincronizarCamposPresetSelecionado();
 }
 
-static void CallVoidJNI(jmethodID mid) {
-    if (!g_jvm || !g_activityObj || !mid) return;
+template<typename Fn>
+static void WithJNIEnv(Fn&& fn) {
+    if (!g_jvm || !g_activityObj) return;
     JNIEnv* env = nullptr;
     bool attached = false;
     if (g_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
         if (g_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
         attached = true;
     }
-    env->CallVoidMethod(g_activityObj, mid);
+    fn(env);
     if (attached) g_jvm->DetachCurrentThread();
+}
+
+static void CallVoidJNI(jmethodID mid) {
+    if (!mid) return;
+    WithJNIEnv([mid](JNIEnv* env) {
+        env->CallVoidMethod(g_activityObj, mid);
+    });
 }
 
 static void CallBoolJNI(jmethodID mid, bool val) {
-    if (!g_jvm || !g_activityObj || !mid) return;
-    JNIEnv* env = nullptr;
-    bool attached = false;
-    if (g_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
-        if (g_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
-        attached = true;
-    }
-    env->CallVoidMethod(g_activityObj, mid, static_cast<jboolean>(val));
-    if (attached) g_jvm->DetachCurrentThread();
+    if (!mid) return;
+    WithJNIEnv([mid, val](JNIEnv* env) {
+        env->CallVoidMethod(g_activityObj, mid, static_cast<jboolean>(val));
+    });
 }
 
 static void CallStringJNI(jmethodID mid, const std::string& str) {
-    if (!g_jvm || !g_activityObj || !mid) return;
-    JNIEnv* env = nullptr;
-    bool attached = false;
-    if (g_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
-        if (g_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
-        attached = true;
-    }
-    jstring jStr = env->NewStringUTF(str.c_str());
-    env->CallVoidMethod(g_activityObj, mid, jStr);
-    env->DeleteLocalRef(jStr);
-    if (attached) g_jvm->DetachCurrentThread();
+    if (!mid) return;
+    WithJNIEnv([mid, &str](JNIEnv* env) {
+        jstring jStr = env->NewStringUTF(str.c_str());
+        env->CallVoidMethod(g_activityObj, mid, jStr);
+        env->DeleteLocalRef(jStr);
+    });
+}
+
+static void SalvarPrefsJNI() {
+    if (!g_midSavePrefs) return;
+    bool isPt = g_app.isPtBr;
+    int tema = g_app.temaIdx;
+    WithJNIEnv([isPt, tema](JNIEnv* env) {
+        env->CallVoidMethod(g_activityObj, g_midSavePrefs,
+                            static_cast<jboolean>(isPt),
+                            static_cast<jint>(tema));
+    });
 }
 
 static void SalvarPresetsAutomatico() {
@@ -239,35 +287,39 @@ static void SalvarPresetsAutomatico() {
 }
 
 static void DispararConversaoJNI() {
-    if (!g_jvm || !g_activityObj || !g_midStartConvert) return;
-    JNIEnv* env = nullptr;
-    bool attached = false;
-    if (g_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
-        if (g_jvm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
-        attached = true;
-    }
+    if (!g_midStartConvert) return;
 
+    int modo = g_app.modoLote;
+    int motor = g_app.motorIdx;
+    std::string pathCopy;
     std::string ext = ".mkv";
-    std::string args = "";
-    if (g_app.motorIdx == 0 && !g_app.presets.empty()) {
-        const auto& p = g_app.presets.at(g_app.presetIdx);
-        ext = p.extensao;
-        args = p.args;
+    std::string args;
+
+    {
+        std::lock_guard<std::mutex> lock(g_app.mtx);
+        pathCopy = g_app.caminhoSelecionado;
+        if (motor == 0 && !g_app.presets.empty()) {
+            int safeIdx = std::clamp(g_app.presetIdx, 0, static_cast<int>(g_app.presets.size()) - 1);
+            const auto& p = g_app.presets.at(static_cast<size_t>(safeIdx));
+            ext = p.extensao;
+            args = p.args;
+        }
     }
 
-    jstring jPath = env->NewStringUTF(g_app.caminhoSelecionado.c_str());
-    jstring jExt  = env->NewStringUTF(ext.c_str());
-    jstring jArgs = env->NewStringUTF(args.c_str());
+    WithJNIEnv([modo, motor, &pathCopy, &ext, &args](JNIEnv* env) {
+        jstring jPath = env->NewStringUTF(pathCopy.c_str());
+        jstring jExt  = env->NewStringUTF(ext.c_str());
+        jstring jArgs = env->NewStringUTF(args.c_str());
 
-    env->CallVoidMethod(g_activityObj, g_midStartConvert,
-                        static_cast<jint>(g_app.modoLote),
-                        static_cast<jint>(g_app.motorIdx),
-                        jPath, jExt, jArgs);
+        env->CallVoidMethod(g_activityObj, g_midStartConvert,
+                            static_cast<jint>(modo),
+                            static_cast<jint>(motor),
+                            jPath, jExt, jArgs);
 
-    env->DeleteLocalRef(jPath);
-    env->DeleteLocalRef(jExt);
-    env->DeleteLocalRef(jArgs);
-    if (attached) g_jvm->DetachCurrentThread();
+        env->DeleteLocalRef(jPath);
+        env->DeleteLocalRef(jExt);
+        env->DeleteLocalRef(jArgs);
+    });
 }
 
 static void RenderWorickBUI() {
@@ -275,12 +327,14 @@ static void RenderWorickBUI() {
     float progress = 0.0f;
     std::string statusCopy;
     std::string logCopy;
+    std::string selectedPathCopy;
     {
         std::lock_guard<std::mutex> lock(g_app.mtx);
         isConverting = g_app.convertendo;
         progress = g_app.progresso;
         statusCopy = g_app.statusTexto;
         logCopy = g_app.logSaida;
+        selectedPathCopy = g_app.caminhoSelecionado;
     }
 
     bool isLandscape = g_ui.GetClientWidth() > g_ui.GetClientHeight();
@@ -301,38 +355,26 @@ static void RenderWorickBUI() {
 
     constexpr std::array<const char*, 5> kThemeNames = { "Gold", "Red", "Cyber", "Rose", "Ice" };
     g_ui.SameLineRight(136);
-    if (g_ui.Button(kThemeNames.at(g_app.temaIdx), 66, 30, neutralBtn, neutralHover)) {
+    if (g_ui.Button(kThemeNames.at(static_cast<size_t>(g_app.temaIdx)), 66, 30, neutralBtn, neutralHover)) {
         AplicarTemaPorIndice(g_app.temaIdx + 1);
-        if (g_jvm && g_activityObj && g_midSavePrefs) {
-            JNIEnv* env = nullptr;
-            if (g_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK) {
-                env->CallVoidMethod(g_activityObj, g_midSavePrefs,
-                                    static_cast<jboolean>(g_app.isPtBr),
-                                    static_cast<jint>(g_app.temaIdx));
-            }
-        }
-        g_ui.Toast(std::string(Tr("Tema: ", "Theme: ")) + kThemeNames.at(g_app.temaIdx), g_ui.style.accent);
+        SalvarPrefsJNI();
+        std::string toastMsg(Tr("Tema: ", "Theme: "));
+        toastMsg.append(kThemeNames.at(static_cast<size_t>(g_app.temaIdx)));
+        g_ui.Toast(toastMsg, g_ui.style.accent);
     }
 
     g_ui.SameLineRight(64);
     if (g_ui.Button(g_app.isPtBr ? "PT-BR" : "EN", 64, 30, neutralBtn, neutralHover)) {
         g_app.isPtBr = !g_app.isPtBr;
-        if (g_jvm && g_activityObj && g_midSavePrefs) {
-            JNIEnv* env = nullptr;
-            if (g_jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK) {
-                env->CallVoidMethod(g_activityObj, g_midSavePrefs,
-                                    static_cast<jboolean>(g_app.isPtBr),
-                                    static_cast<jint>(g_app.temaIdx));
-            }
-        }
+        SalvarPrefsJNI();
         g_ui.Toast(g_app.isPtBr ? "Idioma: Portugues (BR)" : "Language: English", accentCol);
     }
 
     g_ui.Spacing(isLandscape ? 10 : 4);
     g_ui.TabBar(g_app.abaAtual, {
-        Tr("Converter", "Convert"),
+        std::string(Tr("Converter", "Convert")),
         "Presets",
-        Tr("Log", "Log")
+        std::string(Tr("Log", "Log"))
     });
     g_ui.Spacing(4);
 
@@ -345,13 +387,15 @@ static void RenderWorickBUI() {
                     IconLabel(ShawarmaIcons::File, Tr("Arquivo", "File")),
                     IconLabel(ShawarmaIcons::Folder, Tr("Pasta (Lote)", "Batch Folder"))
                 })) {
+                    std::lock_guard<std::mutex> lock(g_app.mtx);
                     g_app.caminhoSelecionado.clear();
+                    selectedPathCopy.clear();
                 }
                 g_ui.Spacing(2);
                 g_ui.InputTextReadOnly(
-                    g_app.caminhoSelecionado.empty()
+                    selectedPathCopy.empty()
                         ? Tr("Nenhum arquivo ou pasta selecionado", "No file or folder selected")
-                        : g_app.caminhoSelecionado
+                        : std::string_view(selectedPathCopy)
                 );
                 std::string pickLbl = g_app.modoLote == 0
                     ? IconLabel(ShawarmaIcons::File, Tr("Selecionar Arquivo de Midia", "Select Media File"))
@@ -369,9 +413,13 @@ static void RenderWorickBUI() {
             if (auto p2 = g_ui.Panel(Tr("Configuracao de Saida", "Output Settings"), accentCol)) {
                 if (g_app.motorIdx == 0) {
                     std::vector<std::string> nomes;
-                    nomes.reserve(g_app.presets.size());
-                    for (const auto& item : g_app.presets) nomes.push_back(item.nome);
+                    {
+                        std::lock_guard<std::mutex> lock(g_app.mtx);
+                        nomes.reserve(g_app.presets.size());
+                        for (const auto& item : g_app.presets) nomes.push_back(item.nome);
+                    }
                     if (g_ui.Combo("combo_presets", g_app.presetIdx, nomes)) {
+                        std::lock_guard<std::mutex> lock(g_app.mtx);
                         SincronizarCamposPresetSelecionado();
                     }
                 } else {
@@ -381,14 +429,14 @@ static void RenderWorickBUI() {
             }
         }
         if (!isConverting) {
-            auto disBtn = g_ui.Disabled(g_app.caminhoSelecionado.empty());
+            auto disBtn = g_ui.Disabled(selectedPathCopy.empty());
             if (g_ui.Button(IconLabel(ShawarmaIcons::Play, Tr("Iniciar Conversao", "Start Conversion")),
                             -1, 44, ShawarmaUI::Color(46, 145, 85), ShawarmaUI::Color(58, 175, 105))) {
                 {
                     std::lock_guard<std::mutex> lock(g_app.mtx);
                     g_app.convertendo = true;
                     g_app.progresso = 0.0f;
-                    g_app.statusTexto = Tr("Iniciando processo", "Starting process");
+                    g_app.statusTexto = std::string(Tr("Iniciando processo", "Starting process"));
                     g_app.logSaida.clear();
                 }
                 DispararConversaoJNI();
@@ -396,7 +444,9 @@ static void RenderWorickBUI() {
         } else {
             if (auto pProg = g_ui.Panel("", accentCol)) {
                 g_ui.Spinner(20);
-                g_ui.SameLine().AlignText().Text(statusCopy.empty() ? Tr("Processando", "Processing") : statusCopy, true);
+                g_ui.SameLine().AlignText().Text(
+                    statusCopy.empty() ? Tr("Processando", "Processing") : std::string_view(statusCopy), true
+                );
                 int pct = static_cast<int>(progress * 100.0f + 0.5f);
                 g_ui.ProgressBar(progress, -1, 20, accentCol, std::to_string(pct) + "%");
                 if (g_ui.Button(IconLabel(ShawarmaIcons::Square, Tr("Cancelar", "Cancel")),
@@ -414,31 +464,51 @@ static void RenderWorickBUI() {
             if (g_ui.Button(IconLabel(ShawarmaIcons::Save, Tr("Salvar", "Save")), halfW, btnH)) {
                 if (!g_app.editNome.empty() && !g_app.editExt.empty()) {
                     if (g_app.editExt.front() != '.') g_app.editExt.insert(g_app.editExt.begin(), '.');
-                    bool atualizado = false;
-                    for (size_t i = 0; i < g_app.presets.size(); ++i) {
-                        if (g_app.presets.at(i).nome == g_app.editNome) {
-                            g_app.presets.at(i) = { g_app.editNome, g_app.editExt, g_app.editArgs };
-                            g_app.presetIdx = static_cast<int>(i);
-                            atualizado = true;
-                            break;
+                    std::string jsonSnapshot;
+                    {
+                        std::lock_guard<std::mutex> lock(g_app.mtx);
+                        bool atualizado = false;
+                        for (size_t i = 0; i < g_app.presets.size(); ++i) {
+                            if (g_app.presets.at(i).nome == g_app.editNome) {
+                                g_app.presets.at(i) = { g_app.editNome, g_app.editExt, g_app.editArgs };
+                                g_app.presetIdx = static_cast<int>(i);
+                                atualizado = true;
+                                break;
+                            }
                         }
+                        if (!atualizado) {
+                            g_app.presets.push_back({ g_app.editNome, g_app.editExt, g_app.editArgs });
+                            g_app.presetIdx = static_cast<int>(g_app.presets.size()) - 1;
+                        }
+                        jsonSnapshot = SerializePresetsToJson(g_app.presets);
                     }
-                    if (!atualizado) {
-                        g_app.presets.push_back({ g_app.editNome, g_app.editExt, g_app.editArgs });
-                        g_app.presetIdx = static_cast<int>(g_app.presets.size()) - 1;
-                    }
-                    SalvarPresetsAutomatico();
+                    CallStringJNI(g_midSavePresetsJson, jsonSnapshot);
                     g_ui.Toast(Tr("Preset salvo!", "Preset saved!"), greenOk);
                 }
             }
+
             g_ui.SameLine();
+            size_t totalPresets = 0;
             {
-                auto disDel = g_ui.Disabled(g_app.presets.size() <= 1);
+                std::lock_guard<std::mutex> lock(g_app.mtx);
+                totalPresets = g_app.presets.size();
+            }
+            {
+                auto disDel = g_ui.Disabled(totalPresets <= 1);
                 if (g_ui.Button(IconLabel(ShawarmaIcons::Trash2, Tr("Excluir", "Delete")), halfW, btnH, redDanger, redDangerHover)) {
-                    if (g_app.presets.size() > 1) {
-                        g_app.presets.erase(g_app.presets.begin() + g_app.presetIdx);
-                        SincronizarCamposPresetSelecionado();
-                        SalvarPresetsAutomatico();
+                    std::string jsonSnapshot;
+                    bool removido = false;
+                    {
+                        std::lock_guard<std::mutex> lock(g_app.mtx);
+                        if (g_app.presets.size() > 1) {
+                            g_app.presets.erase(g_app.presets.begin() + g_app.presetIdx);
+                            SincronizarCamposPresetSelecionado();
+                            jsonSnapshot = SerializePresetsToJson(g_app.presets);
+                            removido = true;
+                        }
+                    }
+                    if (removido) {
+                        CallStringJNI(g_midSavePresetsJson, jsonSnapshot);
                         g_ui.Toast(Tr("Preset removido.", "Preset deleted."), accentCol);
                     }
                 }
@@ -449,22 +519,39 @@ static void RenderWorickBUI() {
             }
             g_ui.SameLine();
             if (g_ui.Button(IconLabel(ShawarmaIcons::Upload, Tr("Exportar JSON", "Export JSON")), halfW, bakH, neutralBtn, neutralHover)) {
-                CallStringJNI(g_midExportPresets, SerializePresetsToJson(g_app.presets));
+                std::string jsonSnapshot;
+                {
+                    std::lock_guard<std::mutex> lock(g_app.mtx);
+                    jsonSnapshot = SerializePresetsToJson(g_app.presets);
+                }
+                CallStringJNI(g_midExportPresets, jsonSnapshot);
             }
             if (g_ui.Button(Tr("Restaurar Presets Padrao", "Restore Default Presets"), -1, 34, neutralBtn, neutralHover)) {
-                RestaurarPresetsPadrao();
-                SalvarPresetsAutomatico();
+                std::string jsonSnapshot;
+                {
+                    std::lock_guard<std::mutex> lock(g_app.mtx);
+                    RestaurarPresetsPadrao();
+                    jsonSnapshot = SerializePresetsToJson(g_app.presets);
+                }
+                CallStringJNI(g_midSavePresetsJson, jsonSnapshot);
                 g_ui.Toast(Tr("Presets restaurados!", "Defaults restored!"), accentCol);
             }
         };
 
         std::vector<std::string> nomes;
-        for (const auto& item : g_app.presets) nomes.push_back(item.nome);
+        {
+            std::lock_guard<std::mutex> lock(g_app.mtx);
+            nomes.reserve(g_app.presets.size());
+            for (const auto& item : g_app.presets) nomes.push_back(item.nome);
+        }
 
         if (isLandscape) {
             g_ui.Columns(2);
             if (auto pL = g_ui.Panel(Tr("Editar Preset", "Edit Preset"), accentCol)) {
-                if (g_ui.Combo("edit_combo", g_app.presetIdx, nomes)) SincronizarCamposPresetSelecionado();
+                if (g_ui.Combo("edit_combo", g_app.presetIdx, nomes)) {
+                    std::lock_guard<std::mutex> lock(g_app.mtx);
+                    SincronizarCamposPresetSelecionado();
+                }
                 g_ui.InputText("p_nome", g_app.editNome, Tr("Nome do Preset", "Preset Name"));
                 g_ui.InputText("p_ext", g_app.editExt, Tr("Extensao (ex: .mp3, .mp4)", "Extension (e.g. .mp3, .mp4)"));
             }
@@ -476,7 +563,10 @@ static void RenderWorickBUI() {
             g_ui.Columns(1);
         } else {
             if (auto p = g_ui.Panel(Tr("Gerenciar Presets", "Manage Presets"), accentCol)) {
-                if (g_ui.Combo("edit_combo", g_app.presetIdx, nomes)) SincronizarCamposPresetSelecionado();
+                if (g_ui.Combo("edit_combo", g_app.presetIdx, nomes)) {
+                    std::lock_guard<std::mutex> lock(g_app.mtx);
+                    SincronizarCamposPresetSelecionado();
+                }
                 g_ui.InputText("p_nome", g_app.editNome, Tr("Nome do Preset", "Preset Name"));
                 g_ui.InputText("p_ext", g_app.editExt, Tr("Extensao (ex: .mp3, .mp4)", "Extension (e.g. .mp3, .mp4)"));
                 g_ui.TextColored(g_ui.style.textDim, Tr("Argumentos FFmpeg:", "FFmpeg Arguments:"));
@@ -486,7 +576,7 @@ static void RenderWorickBUI() {
         }
     } else if (g_app.abaAtual == 2) {
         if (auto p = g_ui.Panel(Tr("Console", "Console"), accentCol)) {
-            std::string viewLog = logCopy.empty() ? Tr("Nenhuma saida registrada ainda.", "No output logged yet.") : logCopy;
+            std::string viewLog = logCopy.empty() ? std::string(Tr("Nenhuma saida registrada ainda.", "No output logged yet.")) : logCopy;
             int logH = std::max(110, logicalH - 220);
             g_ui.InputTextMultiline("console_log", viewLog, -1, logH, true);
             if (g_ui.Button(IconLabel(ShawarmaIcons::Trash2, Tr("Limpar Log", "Clear Log")), -1, 36, neutralBtn, neutralHover)) {
@@ -515,6 +605,7 @@ Java_com_worickb_converter_MainActivity_nativeInit(JNIEnv* env, jobject thiz, jf
     g_midImportPresets   = env->GetMethodID(cls, "importPresetsFromNative", "()V");
     g_midExportPresets   = env->GetMethodID(cls, "exportPresetsFromNative", "(Ljava/lang/String;)V");
     g_midSavePrefs       = env->GetMethodID(cls, "savePrefsFromNative", "(ZI)V");
+    env->DeleteLocalRef(cls);
 
     if (g_vg) { nvgDeleteGLES3(g_vg); g_vg = nullptr; }
     g_vg = nvgCreateGLES3(NVG_ANTIALIAS | NVG_STENCIL_STROKES);
@@ -523,7 +614,10 @@ Java_com_worickb_converter_MainActivity_nativeInit(JNIEnv* env, jobject thiz, jf
     AplicarTemaPorIndice(savedTheme);
 
     g_app.isPtBr = (isPtBr == JNI_TRUE);
-    if (g_app.presets.empty()) RestaurarPresetsPadrao();
+    {
+        std::lock_guard<std::mutex> lock(g_app.mtx);
+        if (g_app.presets.empty()) RestaurarPresetsPadrao();
+    }
 
     g_ui.onRequestRedraw = []() { CallVoidJNI(g_midRequestRender); };
     g_ui.onShowKeyboard  = [](bool show) { CallBoolJNI(g_midShowKeyboard, show); };
@@ -531,7 +625,8 @@ Java_com_worickb_converter_MainActivity_nativeInit(JNIEnv* env, jobject thiz, jf
 
 JNIEXPORT void JNICALL
 Java_com_worickb_converter_MainActivity_nativeResize(JNIEnv*, jobject, jint w, jint h, jint topInset, jint bottomInset) {
-    g_width = w; g_height = h;
+    g_width = w;
+    g_height = h;
     g_ui.SetSafeAreaInsets(topInset, bottomInset);
 }
 
@@ -553,8 +648,12 @@ Java_com_worickb_converter_MainActivity_nativeTouch(JNIEnv*, jobject, jint actio
 
 JNIEXPORT void JNICALL
 Java_com_worickb_converter_MainActivity_nativeTextCommit(JNIEnv* env, jobject, jstring text) {
+    if (!text) return;
     const char* utf = env->GetStringUTFChars(text, nullptr);
-    if (utf) { g_ui.OnTextCommit(utf); env->ReleaseStringUTFChars(text, utf); }
+    if (utf) {
+        g_ui.OnTextCommit(utf);
+        env->ReleaseStringUTFChars(text, utf);
+    }
 }
 
 JNIEXPORT void JNICALL
@@ -570,12 +669,19 @@ Java_com_worickb_converter_MainActivity_nativeLoadPresetsJson(JNIEnv* env, jobje
     if (!utf) return;
     std::string raw(utf);
     env->ReleaseStringUTFChars(jsonStr, utf);
+
     auto loaded = ParsePresetsFromJson(raw);
     if (!loaded.empty()) {
-        g_app.presets = std::move(loaded); g_app.presetIdx = 0;
-        SincronizarCamposPresetSelecionado();
+        std::string jsonSnapshot;
+        {
+            std::lock_guard<std::mutex> lock(g_app.mtx);
+            g_app.presets = std::move(loaded);
+            g_app.presetIdx = 0;
+            SincronizarCamposPresetSelecionado();
+            if (showToast == JNI_TRUE) jsonSnapshot = SerializePresetsToJson(g_app.presets);
+        }
         if (showToast == JNI_TRUE) {
-            SalvarPresetsAutomatico();
+            CallStringJNI(g_midSavePresetsJson, jsonSnapshot);
             g_ui.Toast(Tr("Presets importados!", "Presets imported!"), g_ui.style.success);
         }
         g_ui.RequestRedraw();
@@ -589,34 +695,58 @@ Java_com_worickb_converter_MainActivity_nativeNotifyToast(JNIEnv* env, jobject, 
     if (!msg) return;
     const char* utf = env->GetStringUTFChars(msg, nullptr);
     if (!utf) return;
-    std::string text(utf); env->ReleaseStringUTFChars(msg, utf);
+    std::string text(utf);
+    env->ReleaseStringUTFChars(msg, utf);
     g_ui.Toast(text, isError == JNI_TRUE ? ShawarmaUI::Color(222, 68, 56) : g_ui.style.success);
 }
 
 JNIEXPORT void JNICALL
 Java_com_worickb_converter_MainActivity_nativeSetSelectedPath(JNIEnv* env, jobject, jstring path) {
+    if (!path) return;
     const char* utf = env->GetStringUTFChars(path, nullptr);
-    if (utf) { g_app.caminhoSelecionado = utf; env->ReleaseStringUTFChars(path, utf); g_ui.RequestRedraw(); }
+    if (utf) {
+        {
+            std::lock_guard<std::mutex> lock(g_app.mtx);
+            g_app.caminhoSelecionado = utf;
+        }
+        env->ReleaseStringUTFChars(path, utf);
+        g_ui.RequestRedraw();
+    }
 }
 
 JNIEXPORT void JNICALL
 Java_com_worickb_converter_MainActivity_nativeUpdateProgress(JNIEnv* env, jobject, jfloat prog, jstring status, jstring logAppend) {
-    std::lock_guard<std::mutex> lock(g_app.mtx);
-    g_app.progresso = prog;
-    if (status) { const char* st = env->GetStringUTFChars(status, nullptr); if (st) { g_app.statusTexto = st; env->ReleaseStringUTFChars(status, st); } }
-    if (logAppend) { const char* lg = env->GetStringUTFChars(logAppend, nullptr); if (lg) { g_app.logSaida += lg; env->ReleaseStringUTFChars(logAppend, lg); } }
+    {
+        std::lock_guard<std::mutex> lock(g_app.mtx);
+        g_app.progresso = prog;
+        if (status) {
+            const char* st = env->GetStringUTFChars(status, nullptr);
+            if (st) { g_app.statusTexto = st; env->ReleaseStringUTFChars(status, st); }
+        }
+        if (logAppend) {
+            const char* lg = env->GetStringUTFChars(logAppend, nullptr);
+            if (lg) { g_app.logSaida.append(lg); env->ReleaseStringUTFChars(logAppend, lg); }
+        }
+    }
     g_ui.RequestRedraw();
 }
 
 JNIEXPORT void JNICALL
 Java_com_worickb_converter_MainActivity_nativeOnConvertFinished(JNIEnv*, jobject, jboolean success, jint totalConverted) {
-    { std::lock_guard<std::mutex> lock(g_app.mtx); g_app.convertendo = false; g_app.progresso = success ? 1.0f : 0.0f; }
+    {
+        std::lock_guard<std::mutex> lock(g_app.mtx);
+        g_app.convertendo = false;
+        g_app.progresso = success ? 1.0f : 0.0f;
+    }
     if (success) {
-        std::string msg = g_app.isPtBr ? ("Concluido! " + std::to_string(totalConverted) + " arquivos") : ("Done! " + std::to_string(totalConverted) + " files");
+        std::string msg = g_app.isPtBr
+            ? ("Concluido! " + std::to_string(totalConverted) + " arquivos")
+            : ("Done! " + std::to_string(totalConverted) + " files");
         g_ui.Toast(msg, g_ui.style.success, 3500);
     } else {
         g_ui.Toast(Tr("Conversao interrompida ou falhou.", "Conversion canceled or failed."), ShawarmaUI::Color(222, 68, 56), 3500);
     }
     g_ui.RequestRedraw();
 }
+
 } // extern "C"
