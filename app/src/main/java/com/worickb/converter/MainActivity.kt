@@ -368,7 +368,7 @@ class MainActivity : Activity() {
             override fun run() {
                 if (!isRunning) return
                 requestRender()
-                mainHandler.postDelayed(this, 100L)
+                mainHandler.postDelayed(this, 66L)
             }
         }
 
@@ -385,7 +385,7 @@ class MainActivity : Activity() {
             if (!isRunning) {
                 isRunning = true
                 mainHandler.removeCallbacks(backdropTick)
-                mainHandler.postDelayed(backdropTick, 100L)
+                mainHandler.postDelayed(backdropTick, 66L)
             }
         }
 
