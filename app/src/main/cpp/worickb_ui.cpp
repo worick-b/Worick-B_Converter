@@ -487,7 +487,7 @@ static void RenderWorickBUI() {
             std::string viewLog = logCopy.empty()
                 ? Tr("Nenhuma saida registrada ainda.", "No output logged yet.")
                 : logCopy;
-            g_ui.InputTextMultiline("console_log", viewLog, -1, 240);
+            g_ui.InputTextMultiline("console_log", viewLog, -1, 240, true);
             if (g_ui.Button(IconLabel(ShawarmaIcons::Trash2, Tr("Limpar Log", "Clear Log")),
                             -1, 36, neutralBtn, neutralHover)) {
                 std::lock_guard<std::mutex> lock(g_app.mtx);
