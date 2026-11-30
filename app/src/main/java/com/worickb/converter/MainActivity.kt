@@ -8,10 +8,13 @@ import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.WindowInsets
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -26,11 +29,15 @@ import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
     companion object {
-        init { System.loadLibrary("worickb_ui") }
+        init {
+            System.loadLibrary("worickb_ui")
+        }
+
         private const val REQ_PICK_FILE = 1001
         private const val REQ_PICK_FOLDER = 1002
         private const val REQ_IMPORT_JSON = 1003
         private const val REQ_EXPORT_JSON = 1004
+        private const val PREFS_NAME = "worickb_prefs"
     }
 
     private external fun nativeInit(density: Float, isPtBr: Boolean, savedTheme: Int)
@@ -47,12 +54,13 @@ class MainActivity : Activity() {
     private external fun nativeOnConvertFinished(success: Boolean, totalConverted: Int)
 
     private lateinit var glView: ShawarmaGLView
-    private var topInset = 0
-    private var bottomInset = 0
+
+    @Volatile private var topInset = 0
+    @Volatile private var bottomInset = 0
+    @Volatile private var currentProcess: Process? = null
+    @Volatile private var pendingExportJson: String = ""
 
     private val cancelFlag = AtomicBoolean(false)
-    @Volatile private var currentProcess: Process? = null
-    private var pendingExportJson: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,9 +68,9 @@ class MainActivity : Activity() {
         glView = ShawarmaGLView(this)
         setContentView(glView)
 
-        window.decorView.setOnApplyWindowInsetsListener { v, insets ->
+        window.decorView.setOnApplyWindowInsetsListener { view, insets ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val sysBars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                val sysBars = insets.getInsets(WindowInsets.Type.systemBars())
                 topInset = sysBars.top
                 bottomInset = sysBars.bottom
             } else {
@@ -72,9 +80,13 @@ class MainActivity : Activity() {
                 bottomInset = insets.systemWindowInsetBottom
             }
             if (glView.width > 0 && glView.height > 0) {
-                glView.queueEvent { nativeResize(glView.width, glView.height, topInset, bottomInset) }
+                val w = glView.width
+                val h = glView.height
+                val top = topInset
+                val bottom = bottomInset
+                glView.queueEvent { nativeResize(w, h, top, bottom) }
             }
-            v.onApplyWindowInsets(insets)
+            view.onApplyWindowInsets(insets)
         }
 
         ensureAllFilesPermission()
@@ -83,8 +95,9 @@ class MainActivity : Activity() {
     private fun ensureAllFilesPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
             try {
-                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
-                intent.data = Uri.parse("package:$packageName")
+                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                    data = Uri.parse("package:$packageName")
+                }
                 startActivity(intent)
             } catch (_: Exception) {
                 startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
@@ -105,13 +118,18 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
+    override fun onDestroy() {
+        cancelConvertFromNative()
+        super.onDestroy()
+    }
+
     fun requestRenderFromNative() {
         glView.requestRender()
     }
 
     fun setKeyboardVisible(show: Boolean) {
         runOnUiThread {
-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return@runOnUiThread
             if (show) {
                 glView.requestFocus()
                 imm.showSoftInput(glView, InputMethodManager.SHOW_IMPLICIT)
@@ -144,11 +162,12 @@ class MainActivity : Activity() {
     fun savePresetsJsonFromNative(jsonStr: String) {
         try {
             getPresetsFile().writeText(jsonStr, Charsets.UTF_8)
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
     }
 
     fun savePrefsFromNative(isPtBr: Boolean, themeIdx: Int) {
-        getSharedPreferences("worickb_prefs", Context.MODE_PRIVATE)
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean("is_pt_br", isPtBr)
             .putInt("theme_idx", themeIdx)
@@ -168,7 +187,11 @@ class MainActivity : Activity() {
     fun exportPresetsFromNative(jsonStr: String) {
         pendingExportJson = jsonStr
         runOnUiThread {
-            val fileName = if (packageName.endsWith(".foss")) "wb-converter-foss_presets.json" else "wb-converter_presets.json"
+            val fileName = if (packageName.endsWith(".foss")) {
+                "wb-converter-foss_presets.json"
+            } else {
+                "wb-converter_presets.json"
+            }
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "application/json"
@@ -178,45 +201,51 @@ class MainActivity : Activity() {
         }
     }
 
+    @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK || data?.data == null) return
-        val uri = data.data!!
+        val uri = if (resultCode == RESULT_OK) data?.data else null
+        if (uri == null) return
 
-        if (requestCode == REQ_PICK_FILE || requestCode == REQ_PICK_FOLDER) {
-            val resolved = resolveRealPath(uri) ?: return
-            glView.queueEvent { nativeSetSelectedPath(resolved) }
-        } else if (requestCode == REQ_IMPORT_JSON) {
-            try {
-                val content = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: return
-                glView.queueEvent { nativeLoadPresetsJson(content, true) }
-            } catch (_: Exception) {
-                glView.queueEvent { nativeNotifyToast("Falha ao ler JSON.", true) }
+        when (requestCode) {
+            REQ_PICK_FILE, REQ_PICK_FOLDER -> {
+                val resolved = resolveRealPath(uri) ?: return
+                glView.queueEvent { nativeSetSelectedPath(resolved) }
             }
-        } else if (requestCode == REQ_EXPORT_JSON) {
-            try {
-                contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(pendingExportJson.toByteArray(Charsets.UTF_8))
+            REQ_IMPORT_JSON -> {
+                try {
+                    val content = contentResolver.openInputStream(uri)
+                        ?.bufferedReader(Charsets.UTF_8)
+                        ?.use { it.readText() } ?: return
+                    glView.queueEvent { nativeLoadPresetsJson(content, true) }
+                } catch (_: Exception) {
+                    glView.queueEvent { nativeNotifyToast("Falha ao ler JSON.", true) }
                 }
-                glView.queueEvent { nativeNotifyToast("Presets exportados!", false) }
-            } catch (_: Exception) {
-                glView.queueEvent { nativeNotifyToast("Falha ao exportar JSON.", true) }
+            }
+            REQ_EXPORT_JSON -> {
+                try {
+                    val payload = pendingExportJson
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                    }
+                    glView.queueEvent { nativeNotifyToast("Presets exportados!", false) }
+                } catch (_: Exception) {
+                    glView.queueEvent { nativeNotifyToast("Falha ao exportar JSON.", true) }
+                }
             }
         }
     }
 
     private fun resolveRealPath(uri: Uri): String? {
-        val docId = if (DocumentsContract.isTreeUri(uri)) {
-            DocumentsContract.getTreeDocumentId(uri)
-        } else if (DocumentsContract.isDocumentUri(this, uri)) {
-            DocumentsContract.getDocumentId(uri)
-        } else {
-            return uri.path
+        val docId = when {
+            DocumentsContract.isTreeUri(uri) -> DocumentsContract.getTreeDocumentId(uri)
+            DocumentsContract.isDocumentUri(this, uri) -> DocumentsContract.getDocumentId(uri)
+            else -> return uri.path
         }
 
         val parts = docId.split(":")
         val type = parts.getOrNull(0) ?: return null
-        val relPath = parts.getOrNull(1) ?: ""
+        val relPath = parts.getOrNull(1).orEmpty()
         return if (type.equals("primary", ignoreCase = true)) {
             "${Environment.getExternalStorageDirectory().absolutePath}/$relPath".trimEnd('/')
         } else {
@@ -224,9 +253,46 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun tokenizeArgs(rawArgs: String): List<String> {
+        val tokens = mutableListOf<String>()
+        val current = StringBuilder()
+        var inQuotes = false
+        var quoteChar = '"'
+        var escaped = false
+
+        for (c in rawArgs) {
+            if (escaped) {
+                current.append(c)
+                escaped = false
+            } else if (c == '\\') {
+                escaped = true
+            } else if (inQuotes) {
+                if (c == quoteChar) {
+                    inQuotes = false
+                } else {
+                    current.append(c)
+                }
+            } else if (c == '"' || c == '\'') {
+                inQuotes = true
+                quoteChar = c
+            } else if (c.isWhitespace()) {
+                if (current.isNotEmpty()) {
+                    tokens.add(current.toString())
+                    current.setLength(0)
+                }
+            } else {
+                current.append(c)
+            }
+        }
+        if (current.isNotEmpty()) {
+            tokens.add(current.toString())
+        }
+        return tokens
+    }
+
     fun startConvertFromNative(modoLote: Int, motorIdx: Int, path: String, ext: String, argsStr: String) {
         cancelFlag.set(false)
-        thread(start = true) {
+        thread(start = true, name = "WorickBConverterThread") {
             val files = collectMediaFiles(File(path), modoLote == 1)
             if (files.isEmpty()) {
                 glView.queueEvent { nativeOnConvertFinished(false, 0) }
@@ -252,21 +318,21 @@ class MainActivity : Activity() {
             for ((index, inputFile) in files.withIndex()) {
                 if (cancelFlag.get()) break
 
-                val outDir = File(inputFile.parentFile, "conv_worickb").apply { mkdirs() }
+                val parent = inputFile.parentFile ?: continue
+                val outDir = File(parent, "conv_worickb").apply { mkdirs() }
                 val outExt = if (motorIdx == 0) ext else ".mkv"
                 val outFile = File(outDir, "${inputFile.nameWithoutExtension}$outExt")
 
                 val cmd = mutableListOf(binPath)
                 if (motorIdx == 0) {
                     cmd.addAll(listOf("-y", "-i", inputFile.absolutePath))
-                    val parsedArgs = argsStr.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-                    cmd.addAll(parsedArgs)
+                    cmd.addAll(tokenizeArgs(argsStr))
                     cmd.add(outFile.absolutePath)
                 } else {
                     cmd.addAll(listOf("-o", outFile.absolutePath, inputFile.absolutePath))
                 }
 
-                val statusMsg = "[${index + 1}/${files.size}] ${inputFile.name}"
+                val statusMsg = "(${index + 1}/${files.size}) ${inputFile.name}"
                 val startProg = index.toFloat() / totalFiles
                 glView.queueEvent { nativeUpdateProgress(startProg, statusMsg, "$statusMsg ... ") }
 
@@ -274,53 +340,53 @@ class MainActivity : Activity() {
                 var lastSentPct = -1
 
                 try {
-                    val pb = ProcessBuilder(cmd).redirectErrorStream(true)
-                    val proc = pb.start()
+                    val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
                     currentProcess = proc
 
-                    val reader = InputStreamReader(proc.inputStream, Charsets.UTF_8)
-                    val sb = StringBuilder()
-                    var chInt: Int
-                    while (reader.read().also { chInt = it } != -1) {
-                        if (cancelFlag.get()) {
-                            proc.destroyForcibly()
-                            break
-                        }
-                        val c = chInt.toChar()
-                        if (c == '\n' || c == '\r') {
-                            if (sb.isNotEmpty()) {
-                                val line = sb.toString()
-                                sb.setLength(0)
+                    InputStreamReader(proc.inputStream, Charsets.UTF_8).use { reader ->
+                        val sb = StringBuilder()
+                        var chInt: Int
+                        while (reader.read().also { chInt = it } != -1) {
+                            if (cancelFlag.get()) {
+                                proc.destroyForcibly()
+                                break
+                            }
+                            val c = chInt.toChar()
+                            if (c == '\n' || c == '\r') {
+                                if (sb.isNotEmpty()) {
+                                    val line = sb.toString()
+                                    sb.setLength(0)
 
-                                var fileRatio = -1f
-                                if (motorIdx == 0) {
-                                    if (durationSec <= 0.0) {
-                                        rxDuration.find(line)?.let { durationSec = parseSeconds(it) }
-                                    }
-                                    if (durationSec > 0.0) {
-                                        rxTime.find(line)?.let { m ->
-                                            val curSec = parseSeconds(m)
-                                            fileRatio = (curSec / durationSec).toFloat().coerceIn(0f, 1f)
+                                    var fileRatio = -1f
+                                    if (motorIdx == 0) {
+                                        if (durationSec <= 0.0) {
+                                            rxDuration.find(line)?.let { durationSec = parseSeconds(it) }
+                                        }
+                                        if (durationSec > 0.0) {
+                                            rxTime.find(line)?.let { m ->
+                                                val curSec = parseSeconds(m)
+                                                fileRatio = (curSec / durationSec).toFloat().coerceIn(0f, 1f)
+                                            }
+                                        }
+                                    } else {
+                                        rxMkvProg.find(line)?.let { m ->
+                                            val pInt = m.groupValues.getOrNull(1)?.toIntOrNull() ?: 0
+                                            fileRatio = (pInt / 100f).coerceIn(0f, 1f)
                                         }
                                     }
-                                } else {
-                                    rxMkvProg.find(line)?.let { m ->
-                                        val pInt = m.groupValues.getOrNull(1)?.toIntOrNull() ?: 0
-                                        fileRatio = (pInt / 100f).coerceIn(0f, 1f)
-                                    }
-                                }
 
-                                if (fileRatio >= 0f) {
-                                    val globalProg = ((index.toFloat() + fileRatio) / totalFiles).coerceIn(0f, 1f)
-                                    val pctInt = (globalProg * 100f).toInt()
-                                    if (pctInt != lastSentPct) {
-                                        lastSentPct = pctInt
-                                        glView.queueEvent { nativeUpdateProgress(globalProg, statusMsg, "") }
+                                    if (fileRatio >= 0f) {
+                                        val globalProg = ((index.toFloat() + fileRatio) / totalFiles).coerceIn(0f, 1f)
+                                        val pctInt = (globalProg * 100f).toInt()
+                                        if (pctInt != lastSentPct) {
+                                            lastSentPct = pctInt
+                                            glView.queueEvent { nativeUpdateProgress(globalProg, statusMsg, "") }
+                                        }
                                     }
                                 }
+                            } else {
+                                sb.append(c)
                             }
-                        } else {
-                            sb.append(c)
                         }
                     }
 
@@ -334,6 +400,7 @@ class MainActivity : Activity() {
                         glView.queueEvent { nativeUpdateProgress(startProg, statusMsg, "ERRO\n") }
                     }
                 } catch (_: Exception) {
+                    currentProcess = null
                     glView.queueEvent { nativeUpdateProgress(startProg, statusMsg, "ERRO\n") }
                 }
             }
@@ -345,11 +412,18 @@ class MainActivity : Activity() {
 
     fun cancelConvertFromNative() {
         cancelFlag.set(true)
-        try { currentProcess?.destroyForcibly() } catch (_: Exception) {}
+        try {
+            currentProcess?.destroyForcibly()
+            currentProcess = null
+        } catch (_: Exception) {
+        }
     }
 
     private fun collectMediaFiles(target: File, isBatch: Boolean): List<File> {
-        val validExts = setOf("mp4", "mkv", "avi", "mov", "webm", "flv", "wmv", "mp3", "aac", "ogg", "opus", "flac", "wav", "m4a", "wma")
+        val validExts = setOf(
+            "mp4", "mkv", "avi", "mov", "webm", "flv", "wmv",
+            "mp3", "aac", "ogg", "opus", "flac", "wav", "m4a", "wma"
+        )
         if (!isBatch) {
             return if (target.isFile) listOf(target) else emptyList()
         }
@@ -357,12 +431,12 @@ class MainActivity : Activity() {
         return target.listFiles()
             ?.filter { it.isFile && validExts.contains(it.extension.lowercase(Locale.ROOT)) }
             ?.sortedBy { it.name.lowercase(Locale.ROOT) }
-            ?: emptyList()
+            .orEmpty()
     }
 
     inner class ShawarmaGLView(ctx: Context) : GLSurfaceView(ctx), GLSurfaceView.Renderer {
-        private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
-        private var isRunning = false
+        private val mainHandler = Handler(Looper.getMainLooper())
+        @Volatile private var isRunning = false
 
         private val backdropTick = object : Runnable {
             override fun run() {
@@ -395,7 +469,7 @@ class MainActivity : Activity() {
         }
 
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-            val prefs = getSharedPreferences("worickb_prefs", Context.MODE_PRIVATE)
+            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val defaultPt = Locale.getDefault().language.startsWith("pt", ignoreCase = true)
             val isPt = prefs.getBoolean("is_pt_br", defaultPt)
             val savedTheme = prefs.getInt("theme_idx", 0)
@@ -407,7 +481,8 @@ class MainActivity : Activity() {
                 try {
                     val json = savedFile.readText(Charsets.UTF_8)
                     nativeLoadPresetsJson(json, false)
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                }
             }
         }
 
