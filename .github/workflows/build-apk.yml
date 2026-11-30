@@ -103,7 +103,13 @@ jobs:
           '
 
       - name: Gerar Gradle Wrapper e Compilar APKs Release (Non-Free & FOSS)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > app/release.jks
           gradle wrapper --gradle-version 8.11.1
           chmod +x gradlew
           ./gradlew assembleNonfreeRelease assembleFossRelease --no-daemon
