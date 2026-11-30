@@ -177,15 +177,14 @@ static void SincronizarCamposPresetSelecionado() {
 static void RestaurarPresetsPadrao() {
 #if FOSS_BUILD
     g_app.presets = {
-        { "Audio MP3 (192k)", ".mp3", "-vn -c:a libmp3lame -b:a 192k -ar 44100" },
-        { "Audio AAC (128k)", ".m4a", "-vn -c:a aac -b:a 128k -ar 44100" },
+        { "Audio MP3 (128k)", ".mp3", "-vn -c:a libmp3lame -b:a 128k -ar 44100" },
         { "Audio Opus (96k)", ".opus", "-vn -c:a libopus -b:a 96k -vbr on" },
         { "Video MP4 H.264 (CRF 23)", ".mp4", "-c:v libx264 -preset fast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 128k" },
-        { "Video WebM VP9 (CRF 32)", ".webm", "-c:v libvpx-vp9 -crf 32 -b:v 0 -row-mt 1 -c:a libopus -b:a 96k" }
+        { "Video WebM VP9 (CRF 32)", ".webm", "-c:v libvpx-vp9 -crf 32 -b:v 0 -row-mt 1 -c:a libopus -b:a 32k" }
     };
 #else
     g_app.presets = {
-        { "Audio MP3 (192k)", ".mp3", "-vn -c:a libmp3lame -b:a 192k -ar 44100" },
+        { "Audio MP3 (128k)", ".mp3", "-vn -c:a libmp3lame -b:a 128k -ar 44100" },
         { "Audio HE-AAC v2 (39k)", ".aac", "-vn -c:a libfdk_aac -profile:a aac_he_v2 -ac 2 -b:a 39k -ar 44100" },
         { "Audio Opus (96k)", ".opus", "-vn -c:a libopus -b:a 96k -vbr on" },
         { "Video MP4 OpenH264 (2500k)", ".mp4", "-c:v libopenh264 -b:v 2500k -pix_fmt yuv420p -c:a libfdk_aac -b:a 128k" },
@@ -336,7 +335,7 @@ static void RenderWorickBUI() {
     if (g_app.abaAtual == 0) {
         {
             auto dis = g_ui.Disabled(isConverting);
-            if (auto p1 = g_ui.Panel(Tr("1. Origem & Motor", "1. Source & Engine"), accentCol)) {
+            if (auto p1 = g_ui.Panel(Tr("Origem & Motor", "Source & Engine"), accentCol)) {
                 if (g_ui.SegmentedControl(g_app.modoLote, {
                     IconLabel(ShawarmaIcons::File, Tr("Arquivo", "File")),
                     IconLabel(ShawarmaIcons::Folder, Tr("Pasta (Lote)", "Batch Folder"))
@@ -361,13 +360,13 @@ static void RenderWorickBUI() {
 
                 g_ui.SeparatorText(Tr("Motor de Processamento", "Processing Engine"), accentCol);
 #if FOSS_BUILD
-                g_ui.SegmentedControl(g_app.motorIdx, { "FFmpeg 8.1 FOSS", "MKVMerge 57.0" });
+                g_ui.SegmentedControl(g_app.motorIdx, { "FFmpeg", "MKVMerge" });
 #else
-                g_ui.SegmentedControl(g_app.motorIdx, { "FFmpeg 8.1", "MKVMerge 57.0" });
+                g_ui.SegmentedControl(g_app.motorIdx, { "FFmpeg", "MKVMerge" });
 #endif
             }
 
-            if (auto p2 = g_ui.Panel(Tr("2. Configuracao de Saida", "2. Output Settings"), accentCol)) {
+            if (auto p2 = g_ui.Panel(Tr("Configuracao de Saida", "Output Settings"), accentCol)) {
                 if (g_app.motorIdx == 0) {
                     std::vector<std::string> nomes;
                     nomes.reserve(g_app.presets.size());
