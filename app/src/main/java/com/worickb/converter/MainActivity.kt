@@ -61,8 +61,16 @@ class MainActivity : Activity() {
         setContentView(glView)
 
         window.decorView.setOnApplyWindowInsetsListener { v, insets ->
-            topInset = insets.systemWindowInsetTop
-            bottomInset = insets.systemWindowInsetBottom
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val sysBars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+                topInset = sysBars.top
+                bottomInset = sysBars.bottom
+            } else {
+                @Suppress("DEPRECATION")
+                topInset = insets.systemWindowInsetTop
+                @Suppress("DEPRECATION")
+                bottomInset = insets.systemWindowInsetBottom
+            }
             if (glView.width > 0 && glView.height > 0) {
                 glView.queueEvent { nativeResize(glView.width, glView.height, topInset, bottomInset) }
             }
