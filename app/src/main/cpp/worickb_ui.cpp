@@ -471,8 +471,8 @@ static void RenderWorickBUI() {
             g_ui.NextColumn();
             if (auto pR = g_ui.Panel(Tr("Argumentos & Acoes", "Arguments & Actions"), accentCol)) {
                 g_ui.TextColored(g_ui.style.textDim, Tr("Argumentos FFmpeg:", "FFmpeg Arguments:"));
-                g_ui.InputTextMultiline("p_args", g_app.editArgs, -1, 75);
-                desenharBotoesPreset(36, 34);
+                g_ui.InputTextMultiline("p_args", g_app.editArgs, -1, 58);
+                desenharBotoesPreset(34, 32);
             }
             g_ui.Columns(1);
         } else {
