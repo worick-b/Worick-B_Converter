@@ -328,7 +328,7 @@ static void RenderWorickBUI() {
         g_ui.Toast(g_app.isPtBr ? "Idioma: Portugues (BR)" : "Language: English", accentCol);
     }
 
-    g_ui.Spacing(4);
+    g_ui.Spacing(isLandscape ? 10 : 4);
     g_ui.TabBar(g_app.abaAtual, {
         Tr("Converter", "Convert"),
         "Presets",
