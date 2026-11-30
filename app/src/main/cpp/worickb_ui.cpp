@@ -10,6 +10,7 @@
 #include <vector>
 #include <array>
 #include <mutex>
+#include <algorithm>
 
 #ifndef FOSS_BUILD
 #define FOSS_BUILD 0
@@ -282,6 +283,9 @@ static void RenderWorickBUI() {
         logCopy = g_app.logSaida;
     }
 
+    bool isLandscape = g_ui.GetClientWidth() > g_ui.GetClientHeight();
+    int logicalH = g_ui.GetLogicalHeight();
+
     ShawarmaUI::Color accentCol      = g_ui.style.accent;
     ShawarmaUI::Color greenOk        = g_ui.style.success;
     ShawarmaUI::Color redDanger(196, 54, 44);
@@ -333,6 +337,7 @@ static void RenderWorickBUI() {
     g_ui.Spacing(4);
 
     if (g_app.abaAtual == 0) {
+        if (isLandscape) g_ui.Columns(2);
         {
             auto dis = g_ui.Disabled(isConverting);
             if (auto p1 = g_ui.Panel(Tr("Origem & Motor", "Source & Engine"), accentCol)) {
@@ -342,48 +347,39 @@ static void RenderWorickBUI() {
                 })) {
                     g_app.caminhoSelecionado.clear();
                 }
-
                 g_ui.Spacing(2);
                 g_ui.InputTextReadOnly(
                     g_app.caminhoSelecionado.empty()
                         ? Tr("Nenhum arquivo ou pasta selecionado", "No file or folder selected")
                         : g_app.caminhoSelecionado
                 );
-
                 std::string pickLbl = g_app.modoLote == 0
                     ? IconLabel(ShawarmaIcons::File, Tr("Selecionar Arquivo de Midia", "Select Media File"))
                     : IconLabel(ShawarmaIcons::Folder, Tr("Selecionar Pasta Completa", "Select Media Folder"));
-
                 if (g_ui.Button(pickLbl, -1, 38)) {
                     CallBoolJNI(g_midPickPath, g_app.modoLote == 1);
                 }
-
                 g_ui.SeparatorText(Tr("Motor de Processamento", "Processing Engine"), accentCol);
-#if FOSS_BUILD
                 g_ui.SegmentedControl(g_app.motorIdx, { "FFmpeg", "MKVMerge" });
-#else
-                g_ui.SegmentedControl(g_app.motorIdx, { "FFmpeg", "MKVMerge" });
-#endif
             }
-
+        }
+        if (isLandscape) g_ui.NextColumn();
+        {
+            auto dis = g_ui.Disabled(isConverting);
             if (auto p2 = g_ui.Panel(Tr("Configuracao de Saida", "Output Settings"), accentCol)) {
                 if (g_app.motorIdx == 0) {
                     std::vector<std::string> nomes;
                     nomes.reserve(g_app.presets.size());
-                    for (const auto& item : g_app.presets) {
-                        nomes.push_back(item.nome);
-                    }
+                    for (const auto& item : g_app.presets) nomes.push_back(item.nome);
                     if (g_ui.Combo("combo_presets", g_app.presetIdx, nomes)) {
                         SincronizarCamposPresetSelecionado();
                     }
                 } else {
-                    g_ui.Badge(Tr("Remux para .mkv", "Remux to .mkv"),
-                               greenOk);
+                    g_ui.Badge(Tr("Remux para .mkv", "Remux to .mkv"), greenOk);
                 }
                 g_ui.TextColored(g_ui.style.textDim, Tr("Salvo em: conv_worickb", "Output to: conv_worickb"));
             }
         }
-
         if (!isConverting) {
             auto disBtn = g_ui.Disabled(g_app.caminhoSelecionado.empty());
             if (g_ui.Button(IconLabel(ShawarmaIcons::Play, Tr("Iniciar Conversao", "Start Conversion")),
@@ -403,31 +399,19 @@ static void RenderWorickBUI() {
                 g_ui.SameLine().AlignText().Text(statusCopy.empty() ? Tr("Processando", "Processing") : statusCopy, true);
                 int pct = static_cast<int>(progress * 100.0f + 0.5f);
                 g_ui.ProgressBar(progress, -1, 20, accentCol, std::to_string(pct) + "%");
-
                 if (g_ui.Button(IconLabel(ShawarmaIcons::Square, Tr("Cancelar", "Cancel")),
                                 -1, 36, redDanger, redDangerHover)) {
                     CallVoidJNI(g_midCancelConvert);
                 }
             }
         }
+        if (isLandscape) g_ui.Columns(1);
+    }
 
-    } else if (g_app.abaAtual == 1) {
-        if (auto p = g_ui.Panel(Tr("Gerenciar Presets", "Manage Presets"), accentCol)) {
-            std::vector<std::string> nomes;
-            for (const auto& item : g_app.presets) nomes.push_back(item.nome);
-
-            if (g_ui.Combo("edit_combo", g_app.presetIdx, nomes)) {
-                SincronizarCamposPresetSelecionado();
-            }
-
-            g_ui.InputText("p_nome", g_app.editNome, Tr("Nome do Preset", "Preset Name"));
-            g_ui.InputText("p_ext", g_app.editExt, Tr("Extensao (ex: .mp3, .mp4)", "Extension (e.g. .mp3, .mp4)"));
-            g_ui.TextColored(g_ui.style.textDim, Tr("Argumentos FFmpeg:", "FFmpeg Arguments:"));
-            g_ui.InputTextMultiline("p_args", g_app.editArgs, -1, 105);
-
+    else if (g_app.abaAtual == 1) {
+        auto desenharBotoesPreset = [&](int btnH, int bakH) {
             int halfW = static_cast<int>((g_ui.GetAvailWidth() / g_ui.dpiScale - g_ui.style.itemSpacingX) / 2);
-
-            if (g_ui.Button(IconLabel(ShawarmaIcons::Save, Tr("Salvar", "Save")), halfW, 38)) {
+            if (g_ui.Button(IconLabel(ShawarmaIcons::Save, Tr("Salvar", "Save")), halfW, btnH)) {
                 if (!g_app.editNome.empty() && !g_app.editExt.empty()) {
                     if (g_app.editExt.front() != '.') g_app.editExt.insert(g_app.editExt.begin(), '.');
                     bool atualizado = false;
@@ -447,12 +431,10 @@ static void RenderWorickBUI() {
                     g_ui.Toast(Tr("Preset salvo!", "Preset saved!"), greenOk);
                 }
             }
-
             g_ui.SameLine();
             {
                 auto disDel = g_ui.Disabled(g_app.presets.size() <= 1);
-                if (g_ui.Button(IconLabel(ShawarmaIcons::Trash2, Tr("Excluir", "Delete")),
-                                halfW, 38, redDanger, redDangerHover)) {
+                if (g_ui.Button(IconLabel(ShawarmaIcons::Trash2, Tr("Excluir", "Delete")), halfW, btnH, redDanger, redDangerHover)) {
                     if (g_app.presets.size() > 1) {
                         g_app.presets.erase(g_app.presets.begin() + g_app.presetIdx);
                         SincronizarCamposPresetSelecionado();
@@ -461,35 +443,54 @@ static void RenderWorickBUI() {
                     }
                 }
             }
-
-            g_ui.SeparatorText(Tr("Backup", "Backup"), accentCol);
-
-            if (g_ui.Button(IconLabel(ShawarmaIcons::Download, Tr("Importar JSON", "Import JSON")),
-                            halfW, 36, neutralBtn, neutralHover)) {
+            if (!isLandscape) g_ui.SeparatorText(Tr("Backup", "Backup"), accentCol);
+            if (g_ui.Button(IconLabel(ShawarmaIcons::Download, Tr("Importar JSON", "Import JSON")), halfW, bakH, neutralBtn, neutralHover)) {
                 CallVoidJNI(g_midImportPresets);
             }
             g_ui.SameLine();
-            if (g_ui.Button(IconLabel(ShawarmaIcons::Upload, Tr("Exportar JSON", "Export JSON")),
-                            halfW, 36, neutralBtn, neutralHover)) {
+            if (g_ui.Button(IconLabel(ShawarmaIcons::Upload, Tr("Exportar JSON", "Export JSON")), halfW, bakH, neutralBtn, neutralHover)) {
                 CallStringJNI(g_midExportPresets, SerializePresetsToJson(g_app.presets));
             }
-
-            if (g_ui.Button(Tr("Restaurar Presets Padrao", "Restore Default Presets"),
-                            -1, 34, neutralBtn, neutralHover)) {
+            if (g_ui.Button(Tr("Restaurar Presets Padrao", "Restore Default Presets"), -1, 34, neutralBtn, neutralHover)) {
                 RestaurarPresetsPadrao();
                 SalvarPresetsAutomatico();
                 g_ui.Toast(Tr("Presets restaurados!", "Defaults restored!"), accentCol);
             }
-        }
+        };
 
+        std::vector<std::string> nomes;
+        for (const auto& item : g_app.presets) nomes.push_back(item.nome);
+
+        if (isLandscape) {
+            g_ui.Columns(2);
+            if (auto pL = g_ui.Panel(Tr("Editar Preset", "Edit Preset"), accentCol)) {
+                if (g_ui.Combo("edit_combo", g_app.presetIdx, nomes)) SincronizarCamposPresetSelecionado();
+                g_ui.InputText("p_nome", g_app.editNome, Tr("Nome do Preset", "Preset Name"));
+                g_ui.InputText("p_ext", g_app.editExt, Tr("Extensao (ex: .mp3, .mp4)", "Extension (e.g. .mp3, .mp4)"));
+            }
+            g_ui.NextColumn();
+            if (auto pR = g_ui.Panel(Tr("Argumentos & Acoes", "Arguments & Actions"), accentCol)) {
+                g_ui.TextColored(g_ui.style.textDim, Tr("Argumentos FFmpeg:", "FFmpeg Arguments:"));
+                g_ui.InputTextMultiline("p_args", g_app.editArgs, -1, 75);
+                desenharBotoesPreset(36, 34);
+            }
+            g_ui.Columns(1);
+        } else {
+            if (auto p = g_ui.Panel(Tr("Gerenciar Presets", "Manage Presets"), accentCol)) {
+                if (g_ui.Combo("edit_combo", g_app.presetIdx, nomes)) SincronizarCamposPresetSelecionado();
+                g_ui.InputText("p_nome", g_app.editNome, Tr("Nome do Preset", "Preset Name"));
+                g_ui.InputText("p_ext", g_app.editExt, Tr("Extensao (ex: .mp3, .mp4)", "Extension (e.g. .mp3, .mp4)"));
+                g_ui.TextColored(g_ui.style.textDim, Tr("Argumentos FFmpeg:", "FFmpeg Arguments:"));
+                g_ui.InputTextMultiline("p_args", g_app.editArgs, -1, 105);
+                desenharBotoesPreset(38, 36);
+            }
+        }
     } else if (g_app.abaAtual == 2) {
         if (auto p = g_ui.Panel(Tr("Console", "Console"), accentCol)) {
-            std::string viewLog = logCopy.empty()
-                ? Tr("Nenhuma saida registrada ainda.", "No output logged yet.")
-                : logCopy;
-            g_ui.InputTextMultiline("console_log", viewLog, -1, 240, true);
-            if (g_ui.Button(IconLabel(ShawarmaIcons::Trash2, Tr("Limpar Log", "Clear Log")),
-                            -1, 36, neutralBtn, neutralHover)) {
+            std::string viewLog = logCopy.empty() ? Tr("Nenhuma saida registrada ainda.", "No output logged yet.") : logCopy;
+            int logH = std::max(110, logicalH - 220);
+            g_ui.InputTextMultiline("console_log", viewLog, -1, logH, true);
+            if (g_ui.Button(IconLabel(ShawarmaIcons::Trash2, Tr("Limpar Log", "Clear Log")), -1, 36, neutralBtn, neutralHover)) {
                 std::lock_guard<std::mutex> lock(g_app.mtx);
                 g_app.logSaida.clear();
             }
@@ -516,19 +517,14 @@ Java_com_worickb_converter_MainActivity_nativeInit(JNIEnv* env, jobject thiz, jf
     g_midExportPresets   = env->GetMethodID(cls, "exportPresetsFromNative", "(Ljava/lang/String;)V");
     g_midSavePrefs       = env->GetMethodID(cls, "savePrefsFromNative", "(ZI)V");
 
-    if (g_vg) {
-        nvgDeleteGLES3(g_vg);
-        g_vg = nullptr;
-    }
+    if (g_vg) { nvgDeleteGLES3(g_vg); g_vg = nullptr; }
     g_vg = nvgCreateGLES3(NVG_ANTIALIAS | NVG_STENCIL_STROKES);
     g_ui.InitGLES3(g_vg, density);
     g_ui.LoadIconFontFromMemory(ShawarmaUI::kIconFontTTF.data(), static_cast<int>(ShawarmaUI::kIconFontTTF.size()));
     AplicarTemaPorIndice(savedTheme);
 
     g_app.isPtBr = (isPtBr == JNI_TRUE);
-    if (g_app.presets.empty()) {
-        RestaurarPresetsPadrao();
-    }
+    if (g_app.presets.empty()) RestaurarPresetsPadrao();
 
     g_ui.onRequestRedraw = []() { CallVoidJNI(g_midRequestRender); };
     g_ui.onShowKeyboard  = [](bool show) { CallBoolJNI(g_midShowKeyboard, show); };
@@ -536,8 +532,7 @@ Java_com_worickb_converter_MainActivity_nativeInit(JNIEnv* env, jobject thiz, jf
 
 JNIEXPORT void JNICALL
 Java_com_worickb_converter_MainActivity_nativeResize(JNIEnv*, jobject, jint w, jint h, jint topInset, jint bottomInset) {
-    g_width = w;
-    g_height = h;
+    g_width = w; g_height = h;
     g_ui.SetSafeAreaInsets(topInset, bottomInset);
 }
 
@@ -560,10 +555,7 @@ Java_com_worickb_converter_MainActivity_nativeTouch(JNIEnv*, jobject, jint actio
 JNIEXPORT void JNICALL
 Java_com_worickb_converter_MainActivity_nativeTextCommit(JNIEnv* env, jobject, jstring text) {
     const char* utf = env->GetStringUTFChars(text, nullptr);
-    if (utf) {
-        g_ui.OnTextCommit(utf);
-        env->ReleaseStringUTFChars(text, utf);
-    }
+    if (utf) { g_ui.OnTextCommit(utf); env->ReleaseStringUTFChars(text, utf); }
 }
 
 JNIEXPORT void JNICALL
@@ -579,11 +571,9 @@ Java_com_worickb_converter_MainActivity_nativeLoadPresetsJson(JNIEnv* env, jobje
     if (!utf) return;
     std::string raw(utf);
     env->ReleaseStringUTFChars(jsonStr, utf);
-
     auto loaded = ParsePresetsFromJson(raw);
     if (!loaded.empty()) {
-        g_app.presets = std::move(loaded);
-        g_app.presetIdx = 0;
+        g_app.presets = std::move(loaded); g_app.presetIdx = 0;
         SincronizarCamposPresetSelecionado();
         if (showToast == JNI_TRUE) {
             SalvarPresetsAutomatico();
@@ -600,59 +590,34 @@ Java_com_worickb_converter_MainActivity_nativeNotifyToast(JNIEnv* env, jobject, 
     if (!msg) return;
     const char* utf = env->GetStringUTFChars(msg, nullptr);
     if (!utf) return;
-    std::string text(utf);
-    env->ReleaseStringUTFChars(msg, utf);
+    std::string text(utf); env->ReleaseStringUTFChars(msg, utf);
     g_ui.Toast(text, isError == JNI_TRUE ? ShawarmaUI::Color(222, 68, 56) : g_ui.style.success);
 }
 
 JNIEXPORT void JNICALL
 Java_com_worickb_converter_MainActivity_nativeSetSelectedPath(JNIEnv* env, jobject, jstring path) {
     const char* utf = env->GetStringUTFChars(path, nullptr);
-    if (utf) {
-        g_app.caminhoSelecionado = utf;
-        env->ReleaseStringUTFChars(path, utf);
-        g_ui.RequestRedraw();
-    }
+    if (utf) { g_app.caminhoSelecionado = utf; env->ReleaseStringUTFChars(path, utf); g_ui.RequestRedraw(); }
 }
 
 JNIEXPORT void JNICALL
 Java_com_worickb_converter_MainActivity_nativeUpdateProgress(JNIEnv* env, jobject, jfloat prog, jstring status, jstring logAppend) {
     std::lock_guard<std::mutex> lock(g_app.mtx);
     g_app.progresso = prog;
-    if (status) {
-        const char* st = env->GetStringUTFChars(status, nullptr);
-        if (st) {
-            g_app.statusTexto = st;
-            env->ReleaseStringUTFChars(status, st);
-        }
-    }
-    if (logAppend) {
-        const char* lg = env->GetStringUTFChars(logAppend, nullptr);
-        if (lg) {
-            g_app.logSaida += lg;
-            env->ReleaseStringUTFChars(logAppend, lg);
-        }
-    }
+    if (status) { const char* st = env->GetStringUTFChars(status, nullptr); if (st) { g_app.statusTexto = st; env->ReleaseStringUTFChars(status, st); } }
+    if (logAppend) { const char* lg = env->GetStringUTFChars(logAppend, nullptr); if (lg) { g_app.logSaida += lg; env->ReleaseStringUTFChars(logAppend, lg); } }
     g_ui.RequestRedraw();
 }
 
 JNIEXPORT void JNICALL
 Java_com_worickb_converter_MainActivity_nativeOnConvertFinished(JNIEnv*, jobject, jboolean success, jint totalConverted) {
-    {
-        std::lock_guard<std::mutex> lock(g_app.mtx);
-        g_app.convertendo = false;
-        g_app.progresso = success ? 1.0f : 0.0f;
-    }
+    { std::lock_guard<std::mutex> lock(g_app.mtx); g_app.convertendo = false; g_app.progresso = success ? 1.0f : 0.0f; }
     if (success) {
-        std::string msg = g_app.isPtBr
-            ? ("Concluido! " + std::to_string(totalConverted) + " arquivos")
-            : ("Done! " + std::to_string(totalConverted) + " files");
+        std::string msg = g_app.isPtBr ? ("Concluido! " + std::to_string(totalConverted) + " arquivos") : ("Done! " + std::to_string(totalConverted) + " files");
         g_ui.Toast(msg, g_ui.style.success, 3500);
     } else {
-        g_ui.Toast(Tr("Conversao interrompida ou falhou.", "Conversion canceled or failed."),
-                   ShawarmaUI::Color(222, 68, 56), 3500);
+        g_ui.Toast(Tr("Conversao interrompida ou falhou.", "Conversion canceled or failed."), ShawarmaUI::Color(222, 68, 56), 3500);
     }
     g_ui.RequestRedraw();
 }
-
 } // extern "C"
