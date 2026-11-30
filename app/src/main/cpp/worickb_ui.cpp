@@ -469,8 +469,7 @@ static void RenderWorickBUI() {
                 g_ui.InputText("p_ext", g_app.editExt, Tr("Extensao (ex: .mp3, .mp4)", "Extension (e.g. .mp3, .mp4)"));
             }
             g_ui.NextColumn();
-            if (auto pR = g_ui.Panel(Tr("Argumentos & Acoes", "Arguments & Actions"), accentCol)) {
-                g_ui.TextColored(g_ui.style.textDim, Tr("Argumentos FFmpeg:", "FFmpeg Arguments:"));
+            if (auto pR = g_ui.Panel(Tr("Argumentos FFmpeg:", "FFmpeg Arguments:"), accentCol)) {
                 g_ui.InputTextMultiline("p_args", g_app.editArgs, -1, 58);
                 desenharBotoesPreset(34, 32);
             }
