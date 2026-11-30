@@ -21,7 +21,7 @@ jobs:
 
     steps:
       - name: Checkout do repositório principal
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Baixar ShawarmaUI
         run: |
@@ -29,7 +29,7 @@ jobs:
           git clone --depth 1 https://github.com/worick-b/ShawarmaUI third_party/ShawarmaUI
 
       - name: Configurar Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -137,7 +137,7 @@ jobs:
           path: dist_apks/*.apk
 
       - name: Upload para Releases
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ inputs.version_name }}
           name: Worick-B Converter v${{ inputs.version_name }} (Non-Free & FOSS)
