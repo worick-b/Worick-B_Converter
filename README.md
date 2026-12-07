@@ -23,7 +23,7 @@
 | **Special Character Safe** | Handles filenames with accents, spaces, and symbols cleanly without failing. |
 | **Bilingual UI** | Auto-detects system language with a quick toggle button at the top. |
 | **UI Framework** | Powered by `ShawarmaUI, A UI Sexy Model`. |
-| **It's:** | `A personal project, don't expect a dev master blaster (12" Version)`. |
+| **It's** | `A personal project, don't expect a dev master blaster (12" Version)`. |
 
 ## Installation
 
