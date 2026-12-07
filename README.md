@@ -3,6 +3,7 @@
 > Lightweight, fast, and offline audio & video converter for Android powered by **FFmpeg** & **MKVToolNix**.
 
 ## Editions
+
 > Both have separate package IDs and presets, allowing you to install them side by side.
 
 | Edition | APK File | Key Codecs | License |
