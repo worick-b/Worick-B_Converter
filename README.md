@@ -1,33 +1,35 @@
 #### `~Thunderstruck`
 
-> Lightweight, fast, and offline audio & video converter for Android powered by **FFmpeg** & **MKVToolNix**.
+| Worick B. — Converter |
+| :--- |
+| Sexy, lightweight, offline audio & video converter for Android powered by **FFmpeg** & **MKVToolNix**. |
 
-## Editions
+## 📦 Editions
 
-> Both have separate package IDs and presets, allowing you to install them side by side.
+> Separate package IDs and presets let you install both side by side.
 
-| Edition | APK File | Key Codecs | License |
+| Edition | APK | Key Codecs | License |
 | :--- | :--- | :--- | :--- |
 | **Non-Free** | `Worick-B_Converter-NonFree.apk` | `libfdk_aac`, `libopenh264`, `libvpx` | LGPLv2.1+ & Proprietary |
 | **FOSS** | `Worick-B_Converter-FOSS.apk` | Native `aac`, `libx264` (NEON), `libvpx` | GPLv3+ (100% Open Source) |
 
-## Features
+## ✨ Features
 
-| Feature | Details |
+| Feature | What it does |
 | :--- | :--- |
-| **FFmpeg 8.1** | Embedded engine with NEON encoding optimizations. |
-| **MKVMerge 57.0.0** | Instant MKV remuxing without re-encoding. |
-| **Batch & Single Mode** | Convert a single file or an entire folder into a `conv_worickb` subfolder without overwriting originals. |
-| **Custom JSON Presets** | Create, edit, delete, restore defaults, or **Import / Export** your FFmpeg commands. |
-| **Disk-Streamed** | Converts large video files directly from storage without exhausting device RAM. |
-| **Special Character Safe** | Handles filenames with accents, spaces, and symbols cleanly without failing. |
-| **Bilingual UI** | Auto-detects system language with a quick toggle button at the top. |
-| **UI Framework** | Powered by `ShawarmaUI, A UI Sexy Model`. |
-| **It's** | `A personal project, don't expect a dev master blaster (12" Version)`. |
+| **FFmpeg 8.1** | Embedded encoding engine with NEON optimizations. |
+| **MKVMerge 57.0.0** | Instant, lossless `.mkv` remuxing without re-encoding. |
+| **Single & Batch** | Converts individual files or entire folders into `conv_worickb` without overwriting originals. |
+| **JSON Presets** | Create, edit, reset, or **Import / Export** custom FFmpeg command presets. |
+| **Disk-Streamed** | Processes large videos directly from storage without exhausting device RAM. |
+| **Safe Filenames** | Handles accents, spaces, and special characters cleanly without errors. |
+| **Bilingual UI** | Auto-detects system language with a quick top-bar toggle. |
+| **UI Framework** | Powered by `KiraThorneUI, A UI Sexy Model`. |
+| **Disclaimer** | `A personal project, don't expect a dev master blaster (12" Version)`. |
 
-## Installation
+## 📲 Installation
 
-| Step | Action | Details |
-| :--- | :--- | :--- |
-| **1** | **Download** | Go to the **[Releases](../../releases)** page and download your preferred APK. |
-| **2** | **Install & Access** | Install the APK and allow **"All files access"** when prompted so the app can read media folders and save converted files. |
+| Step | Action |
+| :--- | :--- |
+| **Download** | Grab your preferred APK from the **[Releases](../../releases)** page. |
+| **Install** | Install the APK and allow **"All files access"** so the app can read and save media files. |
